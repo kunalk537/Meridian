@@ -5,14 +5,19 @@
  * own component data as static files. A new edition is about 36 MB to download;
  * it is checked against the published checksums, built into a fresh database
  * beside the old one, then swapped in, so search never sees a half-built file.
+ * With Supabase set up, each edition is also published there, which is where
+ * Vercel, having no lasting disk, loads it from.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, unlinkSync } from "node:fs";
 import { mkdir, rename } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { after } from "next/server";
 import { gunzipSync } from "node:zlib";
 import { english, type RawAttr, readAttribute } from "./attributes";
 import { Catalog, mpnKey, SCHEMA_VERSION, sqlite } from "./db";
+import { canShare, publish, published, pull } from "./remote";
 
 const BASE = "https://yaqwsx.github.io/jlcparts/data/";
 const CHECK_EVERY = 6 * 3600_000;
@@ -43,8 +48,9 @@ interface State { db: Catalog | null; opened: boolean; running: Promise<void> | 
 const g = globalThis as { __meridianCatalog?: State };
 const state: State = (g.__meridianCatalog ??= { db: null, opened: false, running: null, progress: 0, checked: 0 });
 
-export const dataDir = () => process.env.MERIDIAN_DATA_DIR || join(process.cwd(), ".meridian");
-const enabled = () => !process.env.VERCEL && process.env.MERIDIAN_CATALOG !== "off" && sqlite() !== null;
+const hosted = () => Boolean(process.env.VERCEL);
+export const dataDir = () => process.env.MERIDIAN_DATA_DIR || (hosted() ? join(tmpdir(), "meridian") : join(process.cwd(), ".meridian"));
+const enabled = () => (!hosted() || canShare()) && process.env.MERIDIAN_CATALOG !== "off" && sqlite() !== null;
 const NAME = /^catalog-(.+)\.sqlite$/;
 
 function openNewest() {
@@ -65,12 +71,15 @@ export function catalog(): Catalog | null {
   if (!state.opened) openNewest();
   if (!state.running && Date.now() - state.checked > CHECK_EVERY) {
     state.running = update()
-      .then(() => { state.error = undefined; state.checked = Date.now(); })
+      .then(() => { state.error = undefined; state.checked = Date.now(); void share(); })
       .catch((e) => {
         state.error = e instanceof Error ? e.message : String(e);
         state.checked = Date.now() - CHECK_EVERY + RETRY_AFTER;
       })
       .finally(() => { state.running = null; });
+    const running = state.running;
+    // Serverless hosts pause once a response is sent; ask for time to finish.
+    try { after(() => running); } catch { /* not inside a request */ }
   }
   return state.db;
 }
@@ -102,16 +111,36 @@ async function get(name: string, sha?: string): Promise<Buffer> {
 
 const breathe = () => new Promise<void>((r) => setImmediate(r));
 
+/** Offers this server's edition to hosts that can't build their own. */
+async function share() {
+  if (hosted() || !canShare() || !state.db) return;
+  try {
+    if ((await publish(state.db.path, state.db.created)) === "published") console.log("Parts library published to Supabase.");
+  } catch (e) {
+    console.error("Couldn't publish the parts library:", e instanceof Error ? e.message : e);
+  }
+}
+
 async function update() {
+  if (hosted()) {
+    const edition = await published();
+    if (!edition) throw new Error("no parts library in Supabase yet: run Meridian once on a computer with the same Supabase keys");
+    if (edition.schema !== SCHEMA_VERSION) throw new Error("the parts library in Supabase was built by another version of Meridian");
+    if (state.db?.created !== edition.created) await swapIn(edition.created, (tmp) => pull(edition, tmp, (p) => { state.progress = 0.01 + 0.98 * p; }));
+    return;
+  }
   const manifest = JSON.parse((await get("manifest.json")).toString()) as Manifest;
-  if (state.db?.created === manifest.created) return;
+  if (state.db?.created !== manifest.created) await swapIn(manifest.created, (tmp) => build(manifest, tmp));
+}
+
+async function swapIn(created: string, make: (tmp: string) => Promise<void>) {
   state.progress = 0.01;
   try {
     await mkdir(dataDir(), { recursive: true });
-    const file = join(dataDir(), `catalog-${manifest.created.replace(/[^\d]/g, "").slice(0, 14)}.sqlite`);
+    const file = join(dataDir(), `catalog-${created.replace(/[^\d]/g, "").slice(0, 14)}.sqlite`);
     const tmp = join(dataDir(), `catalog-build.${process.pid}.tmp`);
     if (existsSync(tmp)) unlinkSync(tmp);
-    await build(manifest, tmp);
+    await make(tmp);
     state.db?.close();
     state.db = null;
     if (existsSync(file)) unlinkSync(file);

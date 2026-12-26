@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient, getUser } from "@/lib/supabase/server";
+import { createClient, getUser, must } from "@/lib/supabase/server";
 import { isLocalMode, LOCAL_USER, newId, now, readLocal, writeLocal } from "@/lib/local/store";
 import type { Project } from "./types";
 
@@ -9,11 +9,7 @@ export async function listProjects(): Promise<Project[]> {
   const user = await getUser();
   if (!user) return [];
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("projects")
-    .select("*")
-    .order("updated_at", { ascending: false });
-  return (data as Project[]) ?? [];
+  return must(await supabase.from("projects").select("*").order("updated_at", { ascending: false })) as Project[];
 }
 
 export async function getProject(id: string): Promise<Project | null> {
@@ -21,8 +17,7 @@ export async function getProject(id: string): Promise<Project | null> {
   const user = await getUser();
   if (!user) return null;
   const supabase = await createClient();
-  const { data } = await supabase.from("projects").select("*").eq("id", id).single();
-  return (data as Project) ?? null;
+  return must(await supabase.from("projects").select("*").eq("id", id).maybeSingle()) as Project | null;
 }
 
 export async function createProject(input: {
@@ -41,14 +36,9 @@ export async function createProject(input: {
     });
   }
   const user = await getUser();
-  if (!user) return null;
+  if (!user) throw new Error("Sign in to create a project");
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("projects")
-    .insert({ ...input, user_id: user.id })
-    .select("*")
-    .single();
-  return (data as Project) ?? null;
+  return must(await supabase.from("projects").insert({ status: "Active", ...input, user_id: user.id }).select("*").single()) as Project;
 }
 
 export async function updateProject(
@@ -62,15 +52,9 @@ export async function updateProject(
     });
   }
   const user = await getUser();
-  if (!user) return null;
+  if (!user) throw new Error("Sign in to edit a project");
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("projects")
-    .update({ ...patch, updated_at: new Date().toISOString() })
-    .eq("id", id)
-    .select("*")
-    .single();
-  return (data as Project) ?? null;
+  return must(await supabase.from("projects").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").maybeSingle()) as Project | null;
 }
 
 export async function deleteProject(id: string): Promise<void> {
@@ -81,7 +65,7 @@ export async function deleteProject(id: string): Promise<void> {
     });
   }
   const user = await getUser();
-  if (!user) return;
+  if (!user) throw new Error("Sign in to delete a project");
   const supabase = await createClient();
-  await supabase.from("projects").delete().eq("id", id);
+  must(await supabase.from("projects").delete().eq("id", id));
 }

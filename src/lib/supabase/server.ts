@@ -26,6 +26,15 @@ export async function createClient() {
   });
 }
 
+/** Unwraps a Supabase reply; a refused read or write must not look like success. */
+export function must<T>({ data, error }: { data: T; error: { message: string } | null }): T {
+  if (error) {
+    console.error("Supabase:", error.message);
+    throw new Error(error.message);
+  }
+  return data;
+}
+
 /** Returns the signed-in user or null (never throws when unauthenticated). */
 export async function getUser() {
   const supabase = await createClient();

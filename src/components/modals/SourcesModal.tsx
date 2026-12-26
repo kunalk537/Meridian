@@ -3,12 +3,14 @@
 import { Modal } from "@/components/meridian";
 import { useEnabledProviders, useProviderPrefs } from "@/lib/hooks/data";
 import { useModals } from "@/lib/hooks/useModals";
+import { useToast } from "@/lib/hooks/useToast";
 
 const KIND: Record<string, string> = {
   digikey: "Distributor", mouser: "Distributor", lcsc: "Distributor", octopart: "Aggregator", oemsecrets: "Aggregator",
 };
 
 export function SourcesModal() {
+  const { toast } = useToast();
   const { isOpen, close } = useModals();
   const { providers } = useEnabledProviders();
   const { data: prefs = [], set } = useProviderPrefs();
@@ -26,7 +28,7 @@ export function SourcesModal() {
               </span>
               <span className="text-[11.5px] text-ink3">{KIND[p.name] ?? "Provider"}</span>
               <span className="flex justify-end">
-                {p.configured ? <button className={`btn sm ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={p.display_name} onClick={() => set.mutate({ provider: p.name, enabled: !on })}>{on ? "On" : "Off"}</button>
+                {p.configured ? <button className={`btn sm ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={p.display_name} onClick={() => set.mutate({ provider: p.name, enabled: !on }, { onError: () => toast("Couldn't save that change", "bad") })}>{on ? "On" : "Off"}</button>
                   : <span className="text-[11.5px] text-ink3">Needs a key</span>}
               </span>
             </div>

@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient, getUser } from "@/lib/supabase/server";
+import { createClient, getUser, must } from "@/lib/supabase/server";
 import { isLocalMode, LOCAL_USER, newId, now, readLocal, writeLocal } from "@/lib/local/store";
 import type { SavedPart } from "./types";
 
@@ -9,11 +9,7 @@ export async function listSavedParts(): Promise<SavedPart[]> {
   const user = await getUser();
   if (!user) return [];
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("saved_parts")
-    .select("*")
-    .order("created_at", { ascending: false });
-  return (data as SavedPart[]) ?? [];
+  return must(await supabase.from("saved_parts").select("*").order("created_at", { ascending: false })) as SavedPart[];
 }
 
 export async function savePart(input: {
@@ -35,28 +31,15 @@ export async function savePart(input: {
     });
   }
   const user = await getUser();
-  if (!user) return null;
+  if (!user) throw new Error("Sign in to save parts");
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("saved_parts")
-    .upsert(
-      { ...input, user_id: user.id },
-      { onConflict: "user_id,provider,part_id" },
-    )
-    .select("*")
-    .single();
-  return (data as SavedPart) ?? null;
+  return must(await supabase.from("saved_parts").upsert({ ...input, user_id: user.id }, { onConflict: "user_id,provider,part_id" }).select("*").single()) as SavedPart;
 }
 
 export async function removeSavedPart(provider: string, partId: string): Promise<void> {
   if (isLocalMode()) return writeLocal((d) => void (d.saved_parts = d.saved_parts.filter((p) => p.provider !== provider || p.part_id !== partId)));
   const user = await getUser();
-  if (!user) return;
+  if (!user) throw new Error("Sign in to edit saved parts");
   const supabase = await createClient();
-  await supabase
-    .from("saved_parts")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("provider", provider)
-    .eq("part_id", partId);
+  must(await supabase.from("saved_parts").delete().eq("user_id", user.id).eq("provider", provider).eq("part_id", partId));
 }

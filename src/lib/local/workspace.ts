@@ -9,11 +9,7 @@ import * as projects from "@/lib/data/projects";
 import type { BomLine, Project } from "@/lib/data/types";
 import { isLocalMode, readLocal } from "@/lib/local/store";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-function must<T>({ data, error }: { data: T; error: { message: string } | null }): T {
-  if (error) throw new Error(error.message);
-  return data;
-}
+import { must } from "@/lib/supabase/server";
 
 export async function listProjects(user: string) {
   const all = isLocalMode()

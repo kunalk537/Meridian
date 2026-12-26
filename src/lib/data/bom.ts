@@ -1,7 +1,7 @@
 "use server";
 
 import { isLocalMode, newId, now, readLocal, writeLocal } from "@/lib/local/store";
-import { createClient, getUser } from "@/lib/supabase/server";
+import { createClient, getUser, must } from "@/lib/supabase/server";
 import type { BomLine } from "./types";
 
 export type NewBomLine = {
@@ -23,8 +23,7 @@ export async function listBomLines(projectId: string): Promise<BomLine[]> {
   const user = await getUser();
   if (!user) return [];
   const supabase = await createClient();
-  const { data } = await supabase.from("bom_lines").select("*").eq("project_id", projectId).order("position", { ascending: true });
-  return (data as BomLine[]) ?? [];
+  return must(await supabase.from("bom_lines").select("*").eq("project_id", projectId).order("position", { ascending: true })) as BomLine[];
 }
 
 export async function addBomLines(projectId: string, input: NewBomLine[]): Promise<BomLine[]> {
@@ -47,14 +46,9 @@ export async function addBomLines(projectId: string, input: NewBomLine[]): Promi
   const user = await getUser();
   if (!user) throw new Error("Sign in to edit a BOM");
   const supabase = await createClient();
-  const { data: last } = await supabase.from("bom_lines").select("position").eq("project_id", projectId).order("position", { ascending: false }).limit(1).maybeSingle();
+  const last = must(await supabase.from("bom_lines").select("position").eq("project_id", projectId).order("position", { ascending: false }).limit(1).maybeSingle());
   const start = ((last?.position as number | undefined) ?? -1) + 1;
-  const { data, error } = await supabase
-    .from("bom_lines")
-    .insert(input.map((l, i) => ({ ...l, project_id: projectId, position: start + i })))
-    .select("*");
-  if (error) throw new Error(error.message);
-  return (data as BomLine[]) ?? [];
+  return must(await supabase.from("bom_lines").insert(input.map((l, i) => ({ sourcing: "matched", ...l, project_id: projectId, position: start + i }))).select("*")) as BomLine[];
 }
 
 export async function updateBomLine(
@@ -68,16 +62,15 @@ export async function updateBomLine(
     });
   }
   const user = await getUser();
-  if (!user) return null;
+  if (!user) throw new Error("Sign in to edit a BOM");
   const supabase = await createClient();
-  const { data } = await supabase.from("bom_lines").update(patch).eq("id", id).select("*").single();
-  return (data as BomLine) ?? null;
+  return must(await supabase.from("bom_lines").update(patch).eq("id", id).select("*").maybeSingle()) as BomLine | null;
 }
 
 export async function removeBomLine(id: string): Promise<void> {
   if (isLocalMode()) return writeLocal((d) => void (d.bom_lines = d.bom_lines.filter((l) => l.id !== id)));
   const user = await getUser();
-  if (!user) return;
+  if (!user) throw new Error("Sign in to edit a BOM");
   const supabase = await createClient();
-  await supabase.from("bom_lines").delete().eq("id", id);
+  must(await supabase.from("bom_lines").delete().eq("id", id));
 }

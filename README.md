@@ -67,11 +67,20 @@ Copy `.env.example` to `.env.local` and add keys for any of DigiKey, Mouser, Oct
 
 ## Hosting
 
-Set the Supabase variables and run `supabase/migrations/` to turn on accounts and
-per-user storage; `SUPABASE_SERVICE_ROLE_KEY` is required for MCP. Set
-`COMPONENTHUB_BASE_URL` to the public address. The parts
-catalogue needs a disk that persists, so on Vercel searches use live lookups only. To listen
-beyond localhost, run `npm start -- -H 0.0.0.0`; do that only with Supabase configured.
+To turn on accounts and per-user storage with Supabase:
+
+1. In the SQL editor, run every file in `supabase/migrations/` in order.
+2. Under Authentication, set the site URL to Meridian's address and add
+   `<address>/auth/callback` to the redirect URLs. Google sign-in needs its provider enabled.
+3. Put the three Supabase variables from `.env.example` in `.env.local`. The service role
+   (or secret) key is required for MCP and the shared parts library.
+4. Run `npm run supabase:check`. It tests every table with two temporary accounts, then
+   removes them.
+
+Set `COMPONENTHUB_BASE_URL` to the public address. The parts catalogue is built on a disk
+that persists. When Supabase is set up, that server also publishes it (about 70 MB) to a
+private `library` bucket, and Vercel loads it from there. Each cold start downloads those
+70 MB, which counts towards Supabase's bandwidth. To listen beyond localhost, run `npm start -- -H 0.0.0.0`; do that only with Supabase configured.
 
 ## Code
 

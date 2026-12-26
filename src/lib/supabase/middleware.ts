@@ -13,6 +13,7 @@ const PUBLIC_PREFIXES = [
   "/api/mcp",
   "/.well-known",
   "/api/oauth",
+  "/api/health",
   // /oauth/authorize does its own auth check (see app/oauth/authorize/page.tsx)
   // so it can preserve the full OAuth query string across the sign-in redirect,
   // which this middleware's generic redirect (pathname only) would drop.
@@ -56,20 +57,25 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
-  const isPublic = PUBLIC_PREFIXES.some((p) => path.startsWith(p));
+  const isPublic = path === "/" || PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+  const isApi = path.startsWith("/api/");
+  // Keep any session cookies refreshed above, or the next request is signed out.
+  const withCookies = (res: NextResponse) => {
+    response.cookies.getAll().forEach((c) => res.cookies.set(c));
+    return res;
+  };
 
   if (!user && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/sign-in";
-    url.searchParams.set("next", path);
-    return NextResponse.redirect(url);
+    if (isApi) return withCookies(NextResponse.json({ error: "Sign in to use Meridian" }, { status: 401 }));
+    const url = new URL("/sign-in", request.url);
+    url.searchParams.set("next", path + request.nextUrl.search);
+    return withCookies(NextResponse.redirect(url));
   }
 
   // Signed-in users with unconfirmed emails are redirected to /verify-email.
-  if (user && !user.email_confirmed_at && path !== "/verify-email") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/verify-email";
-    return NextResponse.redirect(url);
+  if (user && !user.email_confirmed_at && !isPublic) {
+    if (isApi) return withCookies(NextResponse.json({ error: "Verify your email first" }, { status: 403 }));
+    return withCookies(NextResponse.redirect(new URL("/verify-email", request.url)));
   }
 
   return response;

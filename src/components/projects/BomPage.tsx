@@ -82,12 +82,12 @@ export function BomPage({ id }: { id: string }) {
       <Link href="/projects" className="text-[12px] text-ink3 no-underline hover:text-acc">← Projects</Link>
       <div className="mb-5 mt-2 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-[260px] flex-1">
-          <Edit label="Project name" value={project.name} className="max-w-[520px] border-transparent bg-transparent px-0 text-[21px] font-semibold hover:border-line2" onSave={(name) => name && projects.update.mutate({ id, patch: { name } })} />
+          <Edit label="Project name" value={project.name} className="max-w-[520px] border-transparent bg-transparent px-0 text-[21px] font-semibold hover:border-line2" onSave={(name) => name && projects.update.mutate({ id, patch: { name } }, { onError: () => toast("Couldn't save the name", "bad") })} />
           {project.description && <p className="mb-0 mt-1 text-[13px] text-ink2">{project.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-[12px] text-ink2">Boards
-            <Edit label="Boards to build" numeric value={String(build)} className="w-[80px]" onSave={(v) => projects.update.mutate({ id, patch: { build_qty: Number(v) } })} />
+            <Edit label="Boards to build" numeric value={String(build)} className="w-[80px]" onSave={(v) => projects.update.mutate({ id, patch: { build_qty: Number(v) } }, { onError: () => toast("Couldn't save the quantity", "bad") })} />
           </label>
           <button className="btn sm" onClick={() => setImporting(true)}>Import BOM</button>
           {lines.length > 0 && <>

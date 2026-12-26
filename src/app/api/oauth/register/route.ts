@@ -22,10 +22,10 @@ export async function POST(req: Request) {
   if (
     !Array.isArray(redirectUris) ||
     redirectUris.length === 0 ||
-    !redirectUris.every((u) => typeof u === "string" && u.startsWith("https://"))
+    !redirectUris.every((u) => typeof u === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/])/.test(u))
   ) {
     return NextResponse.json(
-      { error: "invalid_redirect_uri", error_description: "redirect_uris must be a non-empty array of https:// URLs" },
+      { error: "invalid_redirect_uri", error_description: "redirect_uris must be https:// or loopback URLs" },
       { status: 400 },
     );
   }

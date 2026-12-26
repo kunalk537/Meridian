@@ -38,9 +38,9 @@ export function NewProjectModal() {
       name: trimmed,
       description: description.trim() || null,
       build_qty: qty,
-    });
+    }).catch(() => null);
     if (!project) {
-      toast("Sign in to create a project", "warn");
+      toast("Couldn't create the project. Check you're signed in and try again.", "bad");
       return;
     }
     toast("Project created", "ok");

@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient, getUser } from "@/lib/supabase/server";
+import { createClient, getUser, must } from "@/lib/supabase/server";
 import { isLocalMode, LOCAL_USER, readLocal, writeLocal } from "@/lib/local/store";
 import type { ProviderPref } from "./types";
 
@@ -9,8 +9,7 @@ export async function listProviderPrefs(): Promise<ProviderPref[]> {
   const user = await getUser();
   if (!user) return [];
   const supabase = await createClient();
-  const { data } = await supabase.from("provider_prefs").select("*");
-  return (data as ProviderPref[]) ?? [];
+  return must(await supabase.from("provider_prefs").select("*")) as ProviderPref[];
 }
 
 export async function setProviderPref(provider: string, enabled: boolean): Promise<void> {
@@ -20,9 +19,7 @@ export async function setProviderPref(provider: string, enabled: boolean): Promi
     });
   }
   const user = await getUser();
-  if (!user) return;
+  if (!user) throw new Error("Sign in to change sources");
   const supabase = await createClient();
-  await supabase
-    .from("provider_prefs")
-    .upsert({ user_id: user.id, provider, enabled }, { onConflict: "user_id,provider" });
+  must(await supabase.from("provider_prefs").upsert({ user_id: user.id, provider, enabled }, { onConflict: "user_id,provider" }));
 }
