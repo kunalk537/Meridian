@@ -71,7 +71,7 @@ export function NewProjectModal() {
         onKeyDown={onKeyDown}
         placeholder="e.g. Motor Driver Rev A"
       />
-      <div className="lbl mb-1.5">What are you building? (shown as the project summary)</div>
+      <div className="lbl mb-1.5">Description (optional)</div>
       <input
         className="inp mb-3"
         value={description}

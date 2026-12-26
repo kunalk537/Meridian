@@ -7,7 +7,7 @@ import { AvatarMenu } from "./AvatarMenu";
 import { Seg } from "@/components/meridian";
 import { useModals } from "@/lib/hooks/useModals";
 
-/** Fixed 54px top header — logo, breadcrumb, Search|Projects, MCP, theme, avatar. */
+/** Fixed 54px top header — logo, Search|Projects, AI connection, theme, avatar. */
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
@@ -18,9 +18,8 @@ export function Header() {
     : "search";
 
   return (
-    <header className="flex h-[54px] flex-none items-center gap-4 border-b border-line bg-panel px-4">
+    <header className="flex h-[54px] flex-none items-center gap-1.5 overflow-x-auto border-b border-line bg-panel px-3 md:gap-4 md:px-4 max-sm:[&_.segbtn]:px-2.5">
       <Logo />
-      <Breadcrumb pathname={pathname} />
       <div className="flex-1" />
       <Seg
         options={[
@@ -31,26 +30,10 @@ export function Header() {
         onChange={(v) => router.push(v === "search" ? "/search" : "/projects")}
       />
       <button className="btn sm" onClick={() => open("mcp")}>
-        <span className="dot bg-ok" style={{ boxShadow: "0 0 6px var(--ok)" }} />
-        MCP
+        Connect AI
       </button>
       <ThemeToggle />
       <AvatarMenu />
     </header>
-  );
-}
-
-function Breadcrumb({ pathname }: { pathname: string }) {
-  const segs = pathname.split("/").filter(Boolean);
-  if (segs.length === 0) return null;
-  return (
-    <div className="hidden items-center gap-1.5 md:flex">
-      {segs.map((s, i) => (
-        <span key={i} className="lbl flex items-center gap-1.5">
-          {i > 0 && <span className="text-ink3">/</span>}
-          {decodeURIComponent(s)}
-        </span>
-      ))}
-    </div>
   );
 }

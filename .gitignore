@@ -22,3 +22,6 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 .vercel
+
+# Local projects, saved parts and MCP key
+.meridian/

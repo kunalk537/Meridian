@@ -1,5 +1,6 @@
 import { gatherAssets, FORMAT_LABELS } from "@/lib/domain/export";
-import { ExportFormat } from "@/lib/domain/models";
+import { type CadMatch, matchCad, NOTICE } from "@/lib/domain/kicad";
+import { Capability, type ComponentDetails, ExportFormat } from "@/lib/domain/models";
 import { getProvider, ProviderError } from "@/lib/domain/providers/registry";
 
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Browser-facing export picker (KiCad / Altium / EasyEDA / Fusion 360). */
+/** Browser-facing export picker listing only the tools with real files. */
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ provider: string; partId: string }> },
@@ -20,37 +21,30 @@ export async function GET(
   const { provider: providerName, partId } = await params;
   const id = decodeURIComponent(partId);
 
-  let displayName: string;
+  let part: ComponentDetails;
+  let cad: CadMatch;
   try {
-    displayName = getProvider(providerName).displayName;
+    const p = getProvider(providerName);
+    // CAD-only sources have files but no part data.
+    part = p.capabilities.has(Capability.DETAILS) ? await p.fetchDetails(id) : { mpn: id, offers: [], specifications: {}, cad_assets: [] };
+    cad = await matchCad(part);
   } catch (e) {
-    const msg = e instanceof ProviderError ? e.message : String(e);
-    return new Response(msg, { status: 404 });
+    if (e instanceof ProviderError) return new Response(e.message, { status: 404 });
+    throw e;
   }
-
-  const { assets, datasheet } = await gatherAssets(providerName, id);
-
-  const buttons = Object.entries(FORMAT_LABELS)
-    .map(
-      ([fmt, label]) =>
-        `<a class="btn" href="/api/export/${esc(providerName)}/${esc(id)}/download?fmt=${fmt}">Export for ${esc(label)}</a>`,
-    )
+  const assets = await gatherAssets(providerName, id);
+  const formats = Object.values(ExportFormat).filter((f) => (f === "kicad" && cad.available) || assets.some((a) => a.format === f));
+  const buttons = formats
+    .map((f) => `<a class="btn" href="/api/export/${esc(encodeURIComponent(providerName))}/${esc(encodeURIComponent(id))}/download?fmt=${f}">Download for ${esc(FORMAT_LABELS[f])}</a>`)
     .join("");
-
-  const assetRows =
-    assets
-      .map(
-        (a) =>
-          `<tr><td>${esc(a.kind)}</td><td>${esc(a.format)}</td><td><a href="${esc(a.url)}">${esc(a.filename)}</a></td></tr>`,
-      )
-      .join("") || `<tr><td colspan="3">No CAD assets reported by this provider.</td></tr>`;
-
-  const datasheetHtml = datasheet
-    ? `<p>Datasheet: <a href="${esc(datasheet)}">${esc(datasheet)}</a></p>`
-    : "";
+  const rows = [
+    ["Symbol", cad.symbol ?? "Not in KiCad's library"],
+    ["Footprint", cad.footprint ?? "No single standard footprint"],
+    ["Package", part.package ?? "Not stated"],
+  ].map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
 
   const html = `<!doctype html>
-<html><head><meta charset="utf-8"><title>Export ${esc(id)} — Meridian</title>
+<html><head><meta charset="utf-8"><title>Export ${esc(part.mpn)} — Meridian</title>
 <style>
  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; color: #e4e8ea; background:#0b0d0e; }
  h1 { font-size: 1.4rem; } .prov { color: #96a0a6; }
@@ -60,13 +54,13 @@ export async function GET(
  td, th { border: 1px solid #2b3234; padding: .45rem .6rem; text-align: left; font-size: .9rem; }
  a { color:#6591ff; }
 </style></head><body>
-<h1>Meridian Export — ${esc(id)}</h1>
-<p class="prov">Provider: ${esc(displayName)} · ${Object.keys(ExportFormat).length} tools</p>
-<p>Choose your PCB tool. Meridian bundles all available files for that format into a single download. Nothing is stored.</p>
-${buttons}
-${datasheetHtml}
-<h2 style="font-size:1.05rem">Available assets</h2>
-<table><tr><th>Kind</th><th>Format</th><th>File</th></tr>${assetRows}</table>
+<h1>${esc(part.mpn)}</h1>
+<p class="prov">${esc(part.manufacturer ?? part.description ?? "")}</p>
+${buttons || "<p>No CAD files are available for this part.</p>"}
+<table>${rows}</table>
+<p class="prov">${esc(cad.note)}</p>
+${part.datasheet_url ? `<p><a href="${esc(part.datasheet_url)}">Datasheet</a></p>` : ""}
+<p class="prov" style="font-size:.8rem">${esc(NOTICE)}</p>
 </body></html>`;
 
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });

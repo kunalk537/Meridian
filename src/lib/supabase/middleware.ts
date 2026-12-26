@@ -11,8 +11,6 @@ const PUBLIC_PREFIXES = [
   "/verify-email",
   "/auth",
   "/api/mcp",
-  "/api/export",
-  "/api/demo-assets",
   "/.well-known",
   "/api/oauth",
   // /oauth/authorize does its own auth check (see app/oauth/authorize/page.tsx)
@@ -24,12 +22,19 @@ const PUBLIC_PREFIXES = [
 /**
  * Refreshes the Supabase session cookie and gates protected routes.
  * When Supabase is not configured, requests pass through untouched so the app
- * still runs against demo data locally.
+ * still runs on this machine with local storage.
  */
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
 
-  if (!isSupabaseConfigured()) return response;
+  if (!isSupabaseConfigured()) {
+    // No sign-in guards a local install, so refuse calls made by other websites.
+    // MCP checks its own key.
+    const path = request.nextUrl.pathname;
+    const foreign = request.headers.get("sec-fetch-site") === "cross-site" && request.headers.get("sec-fetch-mode") !== "navigate";
+    if (foreign && path.startsWith("/api/") && path !== "/api/mcp") return new NextResponse("Cross-site request refused", { status: 403 });
+    return response;
+  }
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     cookies: {

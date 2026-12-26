@@ -1,10 +1,5 @@
-import { Placeholder } from "@/components/shell/Placeholder";
+import { BomPage } from "@/components/projects/BomPage";
 
-export default async function ProjectDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  return <Placeholder title="Project / BOM" unit={`Project detail (${id.slice(0, 8)})`} />;
+export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return <BomPage id={(await params).id} />;
 }

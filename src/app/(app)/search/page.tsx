@@ -3,7 +3,7 @@ import { HomePanels } from "@/components/search/HomePanels";
 
 export default function SearchPage() {
   return (
-    <div className="mx-auto max-w-[1080px] px-8 py-6">
+    <div className="mx-auto max-w-[1080px] px-4 py-6 md:px-8">
       <SearchHero />
       <HomePanels />
     </div>

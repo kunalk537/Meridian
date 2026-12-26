@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { createClient, getUser } from "@/lib/supabase/server";
+import { isLocalMode, newMcpKey, writeLocal } from "@/lib/local/store";
 
 function generateApiKey(): string {
   return `mk_${randomBytes(24).toString("base64url")}`;
@@ -9,6 +10,7 @@ function generateApiKey(): string {
 
 /** Returns the signed-in user's MCP API key, generating one on first use. */
 export async function getOrCreateMcpApiKey(): Promise<string | null> {
+  if (isLocalMode()) return writeLocal((d) => (d.mcp_key ??= newMcpKey()));
   const user = await getUser();
   if (!user) return null;
   const supabase = await createClient();
@@ -41,6 +43,7 @@ export async function getOrCreateMcpApiKey(): Promise<string | null> {
 
 /** Replaces the signed-in user's MCP API key and returns the new value. */
 export async function regenerateMcpApiKey(): Promise<string | null> {
+  if (isLocalMode()) return writeLocal((d) => (d.mcp_key = newMcpKey()));
   const user = await getUser();
   if (!user) return null;
   const supabase = await createClient();

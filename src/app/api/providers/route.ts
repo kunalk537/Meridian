@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { catalogStatus } from "@/lib/catalog/sync";
 import { allProviders } from "@/lib/domain/providers/registry";
 
 export const runtime = "nodejs";
@@ -15,5 +16,5 @@ export async function GET() {
       ...(missing ? { how_to_enable: missing } : {}),
     };
   });
-  return NextResponse.json({ providers });
+  return NextResponse.json({ providers, catalog: catalogStatus() });
 }

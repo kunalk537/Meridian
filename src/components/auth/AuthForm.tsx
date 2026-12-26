@@ -156,7 +156,7 @@ export function AuthForm({ initialMode = "in", next }: AuthFormProps) {
       }
 
       if (!configured) {
-        toast("Auth is disabled until Supabase is configured.", "bad");
+        toast("Accounts are off on this install; your work is saved on this computer.", "bad");
         return;
       }
 
@@ -332,9 +332,9 @@ export function AuthForm({ initialMode = "in", next }: AuthFormProps) {
 
           {!configured && (
             <div className="mt-3 rounded bg-panel2 px-3 py-2 text-[11px] text-ink3">
-              Auth is disabled until Supabase is configured.{" "}
+              Accounts are off on this install; your work is saved on this computer.{" "}
               <a href={redirect} className="text-acc underline">
-                Continue to app (demo mode)
+                Continue without an account
               </a>
             </div>
           )}

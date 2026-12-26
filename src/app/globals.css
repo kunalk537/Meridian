@@ -4,7 +4,7 @@
 
 /* ============================================================
    Meridian theme tokens — ported verbatim from the prototype
-   (website/ComponentHub.dc.html). Dark is the default theme.
+  . Dark is the default theme.
    ============================================================ */
 @layer base {
   .th-dark {
@@ -14,7 +14,7 @@
     --field: #08090a;
     --ink: #e4e8ea;
     --ink2: #96a0a6;
-    --ink3: #5c666d;
+    --ink3: #808b92;
     --line: #1f2426;
     --line2: #2b3234;
     --acc: #3e6ff0;
@@ -38,7 +38,7 @@
     --field: #fdfdfc;
     --ink: #181b1d;
     --ink2: #565f65;
-    --ink3: #8b949a;
+    --ink3: #667077;
     --line: #d9d9d3;
     --line2: #c3c3bd;
     --acc: #1d47c7;
@@ -347,27 +347,6 @@
   .thb.on {
     color: var(--acc);
   }
-  .g-res {
-    grid-template-columns: minmax(190px, 1.6fr) repeat(5, minmax(80px, 1fr)) 80px 88px 76px;
-  }
-  .g-pin {
-    grid-template-columns: 56px 1fr 110px;
-  }
-  .g-alt {
-    grid-template-columns: 1.6fr 90px 90px 80px;
-  }
-  .g-dl {
-    grid-template-columns: 40px 1.4fr 1fr 130px;
-  }
-  .g-prj {
-    grid-template-columns: 1.8fr 60px 100px 70px 100px 110px 140px;
-  }
-  .g-bom {
-    grid-template-columns: 64px 100px 150px 1.3fr 70px 84px 100px 110px;
-  }
-  .g-mcp {
-    grid-template-columns: 180px 1fr 100px;
-  }
 
   /* tags & chips */
   .tag {
@@ -470,31 +449,15 @@
     white-space: pre;
     color: var(--ink);
   }
-  .rescard {
-    display: flex;
-    gap: 20px;
-    align-items: flex-start;
-    padding: 18px 20px;
-    cursor: pointer;
-    transition: background 0.1s;
+  .btn:focus-visible,
+  .sug:focus-visible,
+  .chipb:focus-visible,
+  .thb:focus-visible,
+  .segbtn:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--acc2);
+    outline-offset: 1px;
   }
-  .rescard:hover {
-    background: var(--panel2);
-  }
-  .rescard.best {
-    background: var(--accsoft);
-    box-shadow: inset 2px 0 0 var(--acc);
-  }
-}
-
-/* Landing page scrollbar overrides */
-.mland ::-webkit-scrollbar {
-  height: 8px;
-  width: 8px;
-}
-.mland ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 99px;
 }
 
 @media (prefers-reduced-motion: reduce) {

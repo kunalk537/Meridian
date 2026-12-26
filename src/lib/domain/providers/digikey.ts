@@ -1,13 +1,11 @@
 /**
  * DigiKey connector — Product Information API v4 (OAuth2 client credentials).
- * Ports componenthub_mcp/providers/digikey.py exactly.
  *
  * Capabilities: search, details, pricing, availability, datasheet.
  * Enable with DIGIKEY_CLIENT_ID / DIGIKEY_CLIENT_SECRET.
  */
 import { digikeyClientId, digikeyClientSecret } from "../config";
 import type {
-  CadAsset,
   ComponentDetails,
   ComponentResult,
   Offer,
@@ -181,7 +179,6 @@ export class DigiKeyProvider extends Provider {
       ...base,
       specifications: specs,
       lifecycle_status: (productStatus?.Status as string) ?? null,
-      cad_assets: [],
     };
   }
 
@@ -197,7 +194,4 @@ export class DigiKeyProvider extends Provider {
     return (await this.fetchDetails(partId)).datasheet_url ?? null;
   }
 
-  async fetchModels(_partId: string): Promise<CadAsset[]> {
-    throw new ProviderError("digikey: CAD models not offered; use snapmagic");
-  }
 }

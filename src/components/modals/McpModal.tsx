@@ -1,347 +1,94 @@
 "use client";
 
-/**
- * MCP server modal — connection details + tool reference for Meridian's
- * built-in MCP endpoint (app/api/[transport]/route.ts, served at /api/mcp).
- * Tool list/descriptions mirror README.md's "MCP tools" table. The endpoint
- * requires a per-user API key (mcp_api_keys, fetched/created via
- * lib/data/mcpKeys.ts) sent as `Authorization: Bearer <key>`.
- */
 import { useEffect, useState } from "react";
-import { Modal, Tag } from "@/components/meridian";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Modal, Seg } from "@/components/meridian";
+import { getOrCreateMcpApiKey, regenerateMcpApiKey } from "@/lib/data/mcpKeys";
 import { useModals } from "@/lib/hooks/useModals";
 import { useToast } from "@/lib/hooks/useToast";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { createClient } from "@/lib/supabase/client";
-import { getOrCreateMcpApiKey, regenerateMcpApiKey } from "@/lib/data/mcpKeys";
 
-const TOOLS: { name: string; desc: string; capability: string }[] = [
-  { name: "list_providers", desc: "Providers, their capabilities, and configuration status", capability: "providers" },
-  { name: "search_components", desc: "Fan-out live search across selected providers; merged by MPN, unranked", capability: "search" },
-  { name: "get_component_details", desc: "Full specs, package, lifecycle, pricing, stock, CAD assets", capability: "details" },
-  { name: "get_pricing", desc: "Live price breaks and stock from one provider", capability: "pricing" },
-  { name: "get_datasheet", desc: "Datasheet URL", capability: "datasheet" },
-  { name: "get_cad_models", desc: "Symbol / footprint / STEP availability and URLs", capability: "cad_models" },
-  { name: "get_export_link", desc: "Browser link to the export page for the selected part", capability: "export" },
-  { name: "recent_searches", desc: "In-memory search history (query, time, providers — never components)", capability: "history" },
+const TOOLS: [string, string][] = [
+  ["search_components", "Ranked parts for a need, limits or a part number, with filters"],
+  ["get_component_details", "Every listed spec, stock, price breaks and datasheet"],
+  ["get_pricing, get_datasheet", "Just the price or just the datasheet link"],
+  ["find_alternates", "In-stock substitutes and how each differs"],
+  ["check_bom", "Match and price a BOM without saving it"],
+  ["list_projects, create_project", "Your saved projects"],
+  ["get_project_bom", "Live cost and shortages, or a JLCPCB or full CSV"],
+  ["import_bom, add_to_bom, update_bom_line", "Build and edit a project's BOM"],
+  ["list_providers, recent_searches", "Sources and history"],
 ];
 
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
+type Client = "code" | "desktop" | "cursor" | "web";
+
+function snippet(client: Client, endpoint: string, key: string): string {
+  if (client === "code") return `claude mcp add --transport http meridian ${endpoint} --header "Authorization: Bearer ${key}"`;
+  if (client === "cursor") return JSON.stringify({ mcpServers: { meridian: { url: endpoint, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
+  // Desktop's config file launches local commands, so mcp-remote bridges to HTTP.
+  // The header value sits in env because Desktop on Windows splits args at spaces.
+  return JSON.stringify({ mcpServers: { meridian: { command: "npx", args: ["-y", "mcp-remote", endpoint, "--header", "Authorization:${MERIDIAN_AUTH}"], env: { MERIDIAN_AUTH: `Bearer ${key}` } } } }, null, 2);
 }
+
+const HOW: Record<Exclude<Client, "web">, string> = {
+  code: "Run this in a terminal, then ask Claude Code for a part.",
+  desktop: "In Claude Desktop, open Settings, Developer, Edit Config, merge this in, and restart the app. It needs Node.js.",
+  cursor: "Add this to ~/.cursor/mcp.json. Most other MCP clients take the same address and header.",
+};
 
 export function McpModal() {
   const { isOpen, close } = useModals();
   const { toast } = useToast();
-  const configured = isSupabaseConfigured();
+  const qc = useQueryClient();
+  const shown = isOpen("mcp");
+  const [client, setClient] = useState<Client>("code");
+  const [reveal, setReveal] = useState(false);
   const [origin, setOrigin] = useState("");
-  const [tab, setTab] = useState<"cli" | "json" | "connector">("connector");
-  const [signedIn, setSignedIn] = useState(false);
-  const [apiKey, setApiKey] = useState<string | null>(null);
-  const [loadingKey, setLoadingKey] = useState(false);
-  const [keyError, setKeyError] = useState(false);
-  const [regenerating, setRegenerating] = useState(false);
-  const [revealed, setRevealed] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
+  useEffect(() => setOrigin(window.location.origin), []);
 
-  useEffect(() => {
-    if (!isOpen("mcp")) return;
-    setOrigin(window.location.origin);
-    if (!configured) return;
+  const key = useQuery({ queryKey: ["mcp-key"], queryFn: () => getOrCreateMcpApiKey(), enabled: shown, staleTime: Infinity });
+  const renew = useMutation({
+    mutationFn: () => regenerateMcpApiKey(),
+    onSuccess: (k) => { qc.setQueryData(["mcp-key"], k); toast("New key made. The old one no longer works", "ok"); },
+    onError: () => toast("Couldn't replace the key", "bad"),
+  });
 
-    let cancelled = false;
-    setKeyError(false);
-    createClient()
-      .auth.getUser()
-      .then(async ({ data }) => {
-        if (cancelled || !data.user) return;
-        setSignedIn(true);
-        setLoadingKey(true);
-        try {
-          const key = await getOrCreateMcpApiKey();
-          if (cancelled) return;
-          if (key) setApiKey(key);
-          else setKeyError(true);
-        } catch {
-          if (!cancelled) setKeyError(true);
-        } finally {
-          if (!cancelled) setLoadingKey(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, configured, retryTick]);
-
-  const endpoint = `${origin || ""}/api/mcp`;
-  const keyPlaceholder = "<your-api-key>";
-  const displayKey = apiKey ? (revealed ? apiKey : `${apiKey.slice(0, 7)}${"•".repeat(24)}`) : "";
-
-  const cliSnippet =
-    `claude mcp add --transport http meridian ${endpoint} \\\n` +
-    `  --header "Authorization: Bearer ${apiKey ?? keyPlaceholder}"`;
-  const jsonSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        meridian: {
-          type: "http",
-          url: endpoint,
-          headers: { Authorization: `Bearer ${apiKey ?? keyPlaceholder}` },
-        },
-      },
-    },
-    null,
-    2,
-  );
-
-  async function copyEndpoint() {
-    if (await copy(endpoint)) toast("Endpoint copied", "ok");
-  }
-
-  async function copyKey() {
-    if (apiKey && (await copy(apiKey))) toast("API key copied", "ok");
-  }
-
-  async function regenerate() {
-    setRegenerating(true);
-    try {
-      const key = await regenerateMcpApiKey();
-      if (!key) {
-        toast("Couldn't regenerate the key", "bad");
-        return;
-      }
-      setApiKey(key);
-      setKeyError(false);
-      setRevealed(true);
-      toast("API key regenerated — the old key stopped working", "ok");
-    } catch {
-      toast("Couldn't regenerate the key", "bad");
-    } finally {
-      setRegenerating(false);
-    }
-  }
-
-  function retryLoadKey() {
-    setKeyError(false);
-    setRetryTick((t) => t + 1);
-  }
+  const endpoint = `${origin}/api/mcp`;
+  const local = /\/\/(localhost|127\.|\[::1\])/.test(origin);
+  const value = key.data ?? "";
+  const copy = async (text: string, what: string) => { await navigator.clipboard.writeText(text); toast(`${what} copied`, "ok"); };
 
   return (
-    <Modal
-      open={isOpen("mcp")}
-      onClose={close}
-      className="max-w-[640px]"
-      title={
-        <span className="inline-flex items-center gap-2">
-          <span className="inline-block h-px w-[22px] bg-current" />
-          MCP server
-          <Tag kind="ok">Live</Tag>
-        </span>
-      }
-    >
-      <p className="sub mb-4">
-        Point Claude — or any MCP client — at Meridian and your agent can search parts,
-        pull pricing and CAD, and read export links directly. Copy the endpoint below, or
-        use the ready-made config for your client.
+    <Modal open={shown} onClose={close} className="max-w-[660px]" title="Connect your AI assistant">
+      <p className="mb-4 mt-0 text-[13px] leading-relaxed text-ink2">
+        Your own Claude or ChatGPT does the thinking on your existing plan, and Meridian gives it live parts, prices and your BOMs. No API credits are used.
       </p>
+      <Seg className="mb-3 flex-wrap" value={client} onChange={setClient} options={[{ value: "code", label: "Claude Code" }, { value: "desktop", label: "Claude Desktop" }, { value: "cursor", label: "Cursor / other" }, { value: "web", label: "Claude.ai / ChatGPT" }]} />
 
-      <div className="panel mb-4 p-4">
-        <div className="lbl mb-2.5">Endpoint</div>
-        <div className="flex items-center gap-2">
-          <span className="code flex-1 truncate px-3.5 py-2.5">{endpoint}</span>
-          <button className="btn sm" onClick={copyEndpoint}>
-            Copy
-          </button>
-        </div>
-        <div className="kv mt-3 border-b-0">
-          <span className="k">Auth</span>
-          <span className="v">Bearer token, required — get yours under Claude Code or JSON config</span>
-        </div>
-      </div>
-
-      {tab !== "connector" && (
-        <div className="panel mb-4 p-4">
-          <div className="lbl mb-2.5">API key</div>
-          {!configured && (
-            <p className="sub m-0">
-              Supabase isn&apos;t configured for this deployment, so API keys are
-              disabled.
-            </p>
+      {client === "web" ? (
+        <div className="panel p-4 text-[13px] leading-relaxed text-ink2">
+          {local ? <p className="m-0">The web apps connect from their own servers, so they can&apos;t reach Meridian while it runs only on this computer. Deploy it, or put it behind an HTTPS tunnel, and open this window at that address. Until then, use <b>Copy for Claude or ChatGPT</b> on any result.</p> : (
+            <><p className="mt-0">Add a custom connector in your assistant&apos;s settings with this address. Leave the OAuth fields blank, then sign in and approve.</p>
+              <div className="flex gap-2"><span className="code flex-1 px-3 py-2">{endpoint}</span><button className="btn sm" onClick={() => copy(endpoint, "Address")}>Copy</button></div></>
           )}
-          {configured && !signedIn && (
-            <p className="sub m-0">Sign in to generate your API key.</p>
-          )}
-          {configured && signedIn && keyError && (
-            <div className="flex items-center justify-between gap-3">
-              <span className="sub m-0">Couldn&apos;t load your API key.</span>
-              <button className="btn sm" onClick={retryLoadKey}>
-                Retry
-              </button>
+        </div>
+      ) : key.isLoading ? <div className="panel p-4 text-[13px] text-ink2">Getting your key…</div>
+        : !value ? <div className="panel flex items-center justify-between gap-3 p-4 text-[13px] text-ink2">{key.isError ? "Couldn't load your key." : "Sign in to get your key."}<button className="btn sm" onClick={() => key.refetch()}>Try again</button></div>
+        : (
+          <div className="panel p-4">
+            <p className="mb-3 mt-0 text-[13px] text-ink2">{HOW[client]}</p>
+            <pre className="code m-0 whitespace-pre-wrap break-all">{snippet(client, endpoint, reveal ? value : `${value.slice(0, 6)}••••••••`)}</pre>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="btn sm pri" onClick={() => copy(snippet(client, endpoint, value), "Setup with your key")}>Copy with key</button>
+              <button className="btn sm" onClick={() => setReveal(!reveal)}>{reveal ? "Hide key" : "Show key"}</button>
+              <button className="btn sm" disabled={renew.isPending} onClick={() => renew.mutate()}>Replace key</button>
             </div>
-          )}
-          {configured && signedIn && !keyError && (
-            <>
-              <div className="flex items-center gap-2">
-                <span className="code flex-1 truncate px-3.5 py-2.5">
-                  {loadingKey ? "Generating…" : displayKey}
-                </span>
-                <button
-                  className="btn sm"
-                  onClick={() => setRevealed((r) => !r)}
-                  disabled={!apiKey}
-                >
-                  {revealed ? "Hide" : "Show"}
-                </button>
-                <button className="btn sm" onClick={copyKey} disabled={!apiKey}>
-                  Copy
-                </button>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="sub m-0">
-                  Regenerating invalidates the current key immediately.
-                </span>
-                <button
-                  className="btn sm"
-                  onClick={regenerate}
-                  disabled={regenerating || loadingKey || !apiKey}
-                >
-                  {regenerating ? "Regenerating…" : "Regenerate"}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      <div className="panel mb-4">
-        <div className="flex gap-0.5 border-b border-line px-4 pt-2.5">
-          <button
-            className={`segbtn ${tab === "cli" ? "on" : ""}`}
-            style={{ background: "none", padding: "8px 12px" }}
-            onClick={() => setTab("cli")}
-          >
-            Claude Code
-          </button>
-          <button
-            className={`segbtn ${tab === "json" ? "on" : ""}`}
-            style={{ background: "none", padding: "8px 12px" }}
-            onClick={() => setTab("json")}
-          >
-            JSON config
-          </button>
-          <button
-            className={`segbtn ${tab === "connector" ? "on" : ""}`}
-            style={{ background: "none", padding: "8px 12px" }}
-            onClick={() => setTab("connector")}
-          >
-            Desktop
-          </button>
-        </div>
-        <div className="p-4">
-          {tab === "connector" ? (
-            <div className="flex flex-col gap-3">
-              <div className="border border-line bg-field p-3.5 text-[12.5px] leading-relaxed text-ink2">
-                <p className="m-0 mb-2 font-semibold text-ink">Claude Desktop</p>
-                <p className="m-0 mb-2">
-                  Open Claude → Settings → Developer → Edit Config → Add to{" "}
-                  <span className="code px-1.5 py-0.5">claude_desktop_config.json</span>:
-                </p>
-                <pre className="code whitespace-pre-wrap rounded-sm bg-black/5 p-2.5 text-[11px] leading-relaxed">
-                  {jsonSnippet}
-                </pre>
-              </div>
-
-              <div className="border border-line bg-field p-3.5 text-[12.5px] leading-relaxed text-ink2">
-                <p className="m-0 mb-2 font-semibold text-ink">Claude Web (claude.ai)</p>
-                <p className="m-0 mb-2">
-                  Settings → Connectors →{" "}
-                  <strong className="text-ink">Add custom connector</strong>:
-                </p>
-                <ol className="m-0 list-decimal space-y-1 pl-5">
-                  <li>
-                    Remote MCP server URL:{" "}
-                    <span className="code px-1.5 py-0.5">{endpoint}</span>
-                  </li>
-                  <li>Leave the OAuth Client ID/Secret fields blank</li>
-                  <li>Click Add, then Connect — you&apos;ll sign in and approve access</li>
-                </ol>
-                <p className="m-0 mt-2 text-ink3">
-                  No API key needed — authenticates per-user via OAuth.
-                </p>
-              </div>
-
-              <div className="border border-line bg-field p-3.5 text-[12.5px] leading-relaxed text-ink2">
-                <p className="m-0 mb-2 font-semibold text-ink">ChatGPT Desktop</p>
-                <p className="m-0 mb-2">
-                  Open ChatGPT → Settings → scroll to bottom →{" "}
-                  <strong className="text-ink">Configure MCP servers</strong>:
-                </p>
-                <ul className="m-0 list-disc space-y-1 pl-5">
-                  <li>
-                    Name: <span className="code px-1.5 py-0.5">meridian</span>
-                  </li>
-                  <li>
-                    URL: <span className="code px-1.5 py-0.5">{endpoint}</span>
-                  </li>
-                  <li>
-                    API key:{" "}
-                    <span className="code px-1.5 py-0.5">{apiKey ?? keyPlaceholder}</span>
-                  </li>
-                </ul>
-              </div>
-
-              <div className="border border-line bg-field p-3.5 text-[12.5px] leading-relaxed text-ink2">
-                <p className="m-0 mb-2 font-semibold text-ink">ChatGPT Web (chatgpt.com)</p>
-                <p className="m-0 mb-2">
-                  Profile → Settings (bottom of sidebar) → scroll to bottom →{" "}
-                  <strong className="text-ink">Configure MCP servers</strong>:
-                </p>
-                <ul className="m-0 list-disc space-y-1 pl-5">
-                  <li>
-                    Name: <span className="code px-1.5 py-0.5">meridian</span>
-                  </li>
-                  <li>
-                    URL: <span className="code px-1.5 py-0.5">{endpoint}</span>
-                  </li>
-                  <li>
-                    API key:{" "}
-                    <span className="code px-1.5 py-0.5">{apiKey ?? keyPlaceholder}</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          ) : (
-            <div className="code">{tab === "cli" ? cliSnippet : jsonSnippet}</div>
-          )}
-        </div>
-      </div>
-
-      <div className="panel mb-4">
-        <div className="thead g-mcp">
-          <span className="thb">Tool</span>
-          <span className="thb">Description</span>
-          <span className="thb">Capability</span>
-        </div>
-        {TOOLS.map((t) => (
-          <div key={t.name} className="trow g-mcp">
-            <span className="mono text-[12px] font-semibold text-acc">{t.name}</span>
-            <span className="text-[12px] text-ink2">{t.desc}</span>
-            <span className="mono text-[11px] text-ink3">{t.capability}</span>
           </div>
-        ))}
-      </div>
+        )}
 
-      <div className="panel border-l-2 border-l-acc p-4">
-        <span className="lbl acc mb-2 block">Built for minimal token usage</span>
-        <p className="m-0 text-[12.5px] leading-relaxed text-ink2">
-          Tool responses omit any field that is null or missing — no empty keys, no
-          repeated boilerplate — so agents can iterate on search constraints cheaply.
-        </p>
+      <div className="panel mt-4">
+        {TOOLS.map(([name, what]) => (
+          <div key={name} className="trow gap-y-1 py-2 md:grid-cols-[250px_1fr]"><span className="mono text-[11.5px]">{name}</span><span className="text-[12.5px] text-ink2">{what}</span></div>
+        ))}
       </div>
     </Modal>
   );

@@ -1,208 +1,106 @@
 "use client";
 
-import { useMemo } from "react";
-import { Lbl, Button } from "@/components/meridian";
-import { cn } from "@/lib/utils";
-import type { ComponentResult } from "@/lib/domain/models";
-import type { ProviderInfo } from "@/lib/api-client";
+import { useState } from "react";
+import { Lbl } from "@/components/meridian";
+import type { SearchResponse } from "@/lib/api-client";
+import type { Facet, Filters } from "@/lib/catalog/search";
 import { useModals } from "@/lib/hooks/useModals";
+import { cn } from "@/lib/utils";
 
-export interface FilterState {
-  inStockOnly: boolean;
-  maxPrice: string;
-  minStock: string;
-  mfrExcluded: Record<string, boolean>;
-}
+type Set = (key: string, values: string[]) => void;
 
-interface RightRailProps {
-  results: ComponentResult[];
-  filters: FilterState;
-  onChange: (f: FilterState) => void;
-  providers: ProviderInfo[];
-  hiddenCount: number;
-  onClearFilters: () => void;
-}
-
-export function RightRail({
-  results,
-  filters,
-  onChange,
-  providers,
-  hiddenCount,
-  onClearFilters,
-}: RightRailProps) {
-  const { open } = useModals();
-
-  const mfrCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of results) {
-      const m = r.manufacturer ?? "Unknown";
-      map.set(m, (map.get(m) ?? 0) + 1);
-    }
-    return [...map.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([name, count]) => ({ name, count }));
-  }, [results]);
-
-  const activeProviders = providers.filter((p) => p.configured);
-
+/** Two free-text ends: "10m", "4.7k" and "3.3 V" all work. */
+export function RangeInputs({ label, value, low, high, onChange }: { label: string; value: string[]; low: string; high: string; onChange: (v: string[]) => void }) {
+  const [lo = "", hi = ""] = value;
+  const save = (i: 0 | 1, text: string) => {
+    const next = [lo, hi];
+    if (next[i] === text.trim()) return;
+    next[i] = text.trim();
+    onChange(next.some(Boolean) ? next : []);
+  };
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      {/* Filters */}
-      <div className="panel">
-        <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-          <Lbl>Filters</Lbl>
-          {(filters.inStockOnly ||
-            filters.maxPrice ||
-            filters.minStock ||
-            Object.values(filters.mfrExcluded).some(Boolean)) && (
-            <button className="chipb" onClick={onClearFilters}>
-              Clear
-            </button>
-          )}
-        </div>
-        <div className="flex flex-col gap-3 p-3.5">
-          <button
-            className={cn(
-              "flex items-center justify-between rounded-sm border border-line2 px-3 py-2 text-[12px] transition-colors hover:border-ink3",
-              filters.inStockOnly && "border-accline bg-accsoft text-acc",
-            )}
-            onClick={() =>
-              onChange({ ...filters, inStockOnly: !filters.inStockOnly })
-            }
-          >
-            In stock only
-            <span className="mono text-[11px]">{filters.inStockOnly ? "✕" : ""}</span>
-          </button>
-
-          <div>
-            <Lbl className="mb-1.5">Max unit price ($)</Lbl>
-            <input
-              className="inp py-1.5 px-2.5 text-[12px]"
-              value={filters.maxPrice}
-              onChange={(e) => onChange({ ...filters, maxPrice: e.target.value })}
-              placeholder="e.g. 2.00"
-            />
-          </div>
-
-          <div>
-            <Lbl className="mb-1.5">Min total stock</Lbl>
-            <input
-              className="inp py-1.5 px-2.5 text-[12px]"
-              value={filters.minStock}
-              onChange={(e) => onChange({ ...filters, minStock: e.target.value })}
-              placeholder="e.g. 50000"
-            />
-          </div>
-
-          <div>
-            <Lbl className="mb-1.5">Manufacturer</Lbl>
-            <div className="flex flex-col gap-1">
-              {mfrCounts.map(({ name, count }) => {
-                const excluded = !!filters.mfrExcluded[name];
-                return (
-                  <button
-                    key={name}
-                    className="flex w-full items-center gap-2 bg-transparent py-0.5 text-left text-[12px] text-ink2"
-                    onClick={() =>
-                      onChange({
-                        ...filters,
-                        mfrExcluded: { ...filters.mfrExcluded, [name]: !excluded },
-                      })
-                    }
-                  >
-                    <span
-                      className={cn(
-                        "flex h-4 w-4 flex-none items-center justify-center border border-line2",
-                        excluded ? "border-ink3 bg-panel2" : "bg-acc border-acc",
-                      )}
-                    >
-                      {!excluded && (
-                        <svg
-                          width="9"
-                          height="9"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="var(--onacc)"
-                          strokeWidth="3.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M20 6 9 17l-5-5" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                      {name}
-                    </span>
-                    <span className="mono text-[9.5px] text-ink3">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+    <fieldset className="m-0 border-0 p-0">
+      <legend className="lbl mb-1.5 p-0">{label}</legend>
+      <div className="grid grid-cols-2 gap-1.5">
+        {([[0, lo, low, "Min"], [1, hi, high, "Max"]] as const).map(([i, v, hint, end]) => (
+          <input key={`${i}${v}`} className="inp min-w-0 px-2 py-1.5 text-[11.5px]" aria-label={`${label} ${end.toLowerCase()}`} placeholder={hint || end} defaultValue={v}
+            onBlur={(e) => save(i, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+        ))}
       </div>
+    </fieldset>
+  );
+}
 
-      {/* Design checks */}
-      <div className="panel border-l-2 border-l-acc">
-        <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--acc)"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 3 13.9 8.6 19.5 10.5 13.9 12.4 12 18 10.1 12.4 4.5 10.5 10.1 8.6z" />
-          </svg>
-          <Lbl accent>Design checks</Lbl>
-        </div>
-        <div className="px-3.5 py-3">
-          <div className="mb-1.5 flex items-center gap-2">
-            <span className="tag warn text-[9.5px]">warn</span>
-            <span className="text-[12px] font-semibold">
-              Spec-set detection varies
+function Choice({ facet, picked, onChange }: { facet: Extract<Facet, { kind: "choice" }>; picked: string[]; onChange: (v: string[]) => void }) {
+  const [all, setAll] = useState(false);
+  const [find, setFind] = useState("");
+  const match = facet.options.filter((o) => o.value.toLowerCase().includes(find.trim().toLowerCase()));
+  const shown = all || find ? match : [...match.filter((o) => picked.includes(o.value)), ...match.filter((o) => !picked.includes(o.value))].slice(0, 6);
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="lbl mb-1.5 p-0">{facet.label}</legend>
+      {facet.options.length > 12 && <input className="inp mb-1 px-2 py-1 text-[11.5px]" aria-label={`Find ${facet.label.toLowerCase()}`} placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />}
+      <div className={cn((all || find) && "max-h-[240px] overflow-y-auto")}>
+        {shown.map((o) => (
+          <label key={o.value} className="flex cursor-pointer items-center gap-2 py-0.5 text-[12px] text-ink2 hover:text-ink">
+            <input type="checkbox" className="accent-[var(--acc)]" checked={picked.includes(o.value)}
+              onChange={() => onChange(picked.includes(o.value) ? picked.filter((x) => x !== o.value) : [...picked, o.value])} />
+            <span className="flex-1 truncate" title={o.value}>{o.value}</span>
+            <span className="mono text-[10px] text-ink3">{o.count.toLocaleString("en-US")}</span>
+          </label>
+        ))}
+      </div>
+      {!find && facet.options.length > 6 && <button className="chipb mt-1" onClick={() => setAll(!all)}>{all ? "Fewer" : `${facet.options.length - 6} more`}</button>}
+    </fieldset>
+  );
+}
+
+export function FilterRail({ data, filters, onChange, onClear }: { data: SearchResponse; filters: Filters; onChange: Set; onClear: () => void }) {
+  const { open } = useModals();
+  const active = Object.keys(filters).length > 0;
+  const [show, setShow] = useState(false);
+  return (
+    <div className="flex min-w-0 flex-col gap-3.5">
+      {data.total !== null && (
+        <div className="panel">
+          <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
+            <Lbl>Filters</Lbl>
+            <span className="flex gap-1.5">
+              {active && <button className="chipb" onClick={onClear}>Clear</button>}
+              <button className="chipb lg:hidden" aria-expanded={show} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
             </span>
           </div>
-          <p className="text-[11.5px] leading-relaxed text-ink2">
-            Columns adapt to the detected component category. Regulator, ESP, or
-            op-amp specs are shown automatically from the result metadata.
-          </p>
-        </div>
-      </div>
-
-      {/* Sources */}
-      <div className="panel">
-        <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-          <Lbl>Sources · {activeProviders.length} live</Lbl>
-          <button className="chipb" onClick={() => open("sources")}>
-            Manage
-          </button>
-        </div>
-        <div className="px-3.5 py-2.5">
-          <span className="mono text-[10px] leading-relaxed text-ink3">
-            {activeProviders.map((p) => p.display_name).join(" · ")}
-          </span>
-        </div>
-      </div>
-
-      {/* Hidden by filters notice */}
-      {hiddenCount > 0 && (
-        <div className="panel border-dashed px-3.5 py-2.5 text-[10.5px] font-medium text-ink3">
-          <div className="flex items-center justify-between">
-            <span className="mono">
-              {hiddenCount} RESULT(S) HIDDEN BY YOUR FILTERS
-            </span>
-            <button className="chipb" onClick={onClearFilters}>
-              Clear filters
-            </button>
+          <div className={cn("flex-col gap-4 p-3.5 lg:flex", show ? "flex" : "hidden")}>
+            <label className="flex cursor-pointer items-center gap-2 text-[12px]">
+              <input type="checkbox" className="accent-[var(--acc)]" checked={Boolean(filters.stock)} onChange={() => onChange("stock", filters.stock ? [] : ["yes"])} />
+              Enough stock for {data.qty.toLocaleString("en-US")}
+            </label>
+            <RangeInputs label="Unit price ($)" value={filters.price ?? []} low="Min" high="Max" onChange={(v) => onChange("price", v)} />
+            {data.facets.map((f) => f.kind === "range"
+              ? <RangeInputs key={f.key} label={f.label} value={filters[f.key] ?? []} low={f.low} high={f.high} onChange={(v) => onChange(f.key, v)} />
+              : <Choice key={f.key} facet={f} picked={filters[f.key] ?? []} onChange={(v) => onChange(f.key, v)} />)}
           </div>
         </div>
       )}
+      <div className="panel">
+        <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
+          <Lbl>Sources</Lbl>
+          <button className="chipb" onClick={() => open("sources")}>Manage</button>
+        </div>
+        <div className="flex flex-col gap-1.5 px-3.5 py-2.5">
+          {data.sources.map((s, i) => (
+            <div key={`${s.provider}${i}`} className="text-[12px]">
+              <div className="flex items-center gap-2">
+                <span className={cn("dot", s.error ? "bg-bad" : "bg-ok")} />
+                <span className="flex-1">{s.display_name}</span>
+                <span className="mono text-[10px] text-ink3">{s.error ? "failed" : `${s.count.toLocaleString("en-US")} parts`}</span>
+              </div>
+              {s.error && <div className="mt-0.5 text-[11px] text-bad">{s.error}</div>}
+            </div>
+          ))}
+          {data.providers_skipped.length > 0 && <span className="text-[11px] text-ink3">{data.providers_skipped.length} more need an API key</span>}
+        </div>
+      </div>
     </div>
   );
 }

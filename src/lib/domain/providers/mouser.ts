@@ -1,13 +1,11 @@
 /**
  * Mouser connector — Search API v1 (API key).
- * Ports componenthub_mcp/providers/mouser.py exactly.
  *
  * Capabilities: search, details, pricing, availability, datasheet.
  * Enable with MOUSER_API_KEY (mouser.com/api-hub).
  */
 import { mouserApiKey } from "../config";
 import type {
-  CadAsset,
   ComponentDetails,
   ComponentResult,
   Offer,
@@ -163,7 +161,6 @@ export class MouserProvider extends Provider {
       ...base,
       specifications: specs,
       lifecycle_status: (p.LifecycleStatus as string) ?? null,
-      cad_assets: [],
     };
   }
 
@@ -179,7 +176,4 @@ export class MouserProvider extends Provider {
     return (await this.fetchDetails(partId)).datasheet_url ?? null;
   }
 
-  async fetchModels(_partId: string): Promise<CadAsset[]> {
-    throw new ProviderError("mouser: CAD models not offered; use snapmagic");
-  }
 }

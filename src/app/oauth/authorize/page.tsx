@@ -102,8 +102,8 @@ export default async function AuthorizePage({
       <h1 className="mb-2 text-lg font-semibold">Authorize {client.client_name ?? "this app"}</h1>
       <p className="sub mb-6">
         Signed in as {user.email}. Allowing this will let{" "}
-        <strong className="text-ink">{redirectHost}</strong> search components, pull pricing and
-        CAD data, and read export links through your Meridian account.
+        <strong className="text-ink">{redirectHost}</strong> search components, pull pricing
+        and specs, and edit your projects through your Meridian account.
       </p>
       <div className="flex gap-3">
         <form action={allow}>

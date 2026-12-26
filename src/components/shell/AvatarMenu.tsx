@@ -21,10 +21,7 @@ export function AvatarMenu() {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isSupabaseConfigured()) {
-      setLabel("ME");
-      return;
-    }
+    if (!isSupabaseConfigured()) return;
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
       const u = data.user;
@@ -46,6 +43,8 @@ export function AvatarMenu() {
     }
     router.push("/sign-in");
   }
+
+  if (!isSupabaseConfigured()) return null; // no accounts on a local install
 
   return (
     <div className="relative" ref={ref}>

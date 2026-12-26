@@ -133,6 +133,20 @@ export function Modal({
   children: React.ReactNode;
   className?: string;
 }) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  React.useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    if (!box.current?.contains(before)) box.current?.focus();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      before?.focus?.();
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div
@@ -140,8 +154,13 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === "string" ? title : undefined}
+        tabIndex={-1}
         className={cn(
-          "panel relative mt-[8vh] w-full max-w-2xl animate-fadeUp p-6",
+          "panel relative mt-[8vh] outline-none w-full max-w-2xl animate-fadeUp p-6",
           className,
         )}
         onClick={(e) => e.stopPropagation()}

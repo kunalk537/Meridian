@@ -1,138 +1,52 @@
 "use client";
 
-/**
- * Copilot follow-up bar — rule-based Q&A with preset chips, inline chat
- * bubbles, and surface-aware context.  Mounted inside results / detail /
- * compare views.  No LLM; uses rules.ts for canned answers.
- */
 import * as React from "react";
-import { Panel, Lbl } from "@/components/meridian";
+import { Lbl, Panel } from "@/components/meridian";
+import { analyse } from "@/lib/domain/analyst";
+import { SPEC_LABEL } from "@/lib/domain/categories";
+import type { ComponentResult } from "@/lib/domain/models";
+import { priceAt, totalStock } from "@/lib/domain/rank";
+import { useModals } from "@/lib/hooks/useModals";
+import { useToast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { answerFor, PRESETS, PLACEHOLDER, type Surface } from "./rules";
 
-export interface CopilotContext {
-  /** Where the bar is mounted, so answers can be context-aware. */
-  surface: "results" | "detail" | "compare";
-  /** Free-form context the surface passes in (query, part, comparison, ...). */
-  data?: unknown;
+/** The parts on screen as a prompt the user can paste into their own assistant. */
+function prompt(parts: ComponentResult[], request: string, qty: number): string {
+  const rows = parts.slice(0, 15).map((p) => {
+    const specs = Object.entries(p.norm ?? {}).map(([k, v]) => `${SPEC_LABEL[k] ?? k} ${v?.text}${v?.inferred ? " (unconfirmed)" : ""}`).join(", ");
+    const at = priceAt(p.offers, qty);
+    return `- ${p.mpn} (${p.manufacturer ?? "unknown maker"}, ${p.package ?? "package not stated"}): ${specs || p.description}; ${at ? `$${at.unit} each` : "no price"}, ${totalStock(p.offers)} in stock${p.datasheet_url ? `, ${p.datasheet_url}` : ""}`;
+  });
+  return `I'm choosing an electronic component${request ? ` for: ${request}` : ""}. Quantity ${qty}.\nThese are live listings from Meridian:\n${rows.join("\n")}\n\nWhich should I use and why? Say which specs I should confirm in the datasheet.`;
 }
 
-interface ChatMsg {
-  role: "user" | "ai";
-  text: string;
-}
-
-export function CopilotBar({ surface, data }: CopilotContext) {
+/** Answers computed from the listings, plus a hand-off to the user's own Claude or ChatGPT. */
+export function CopilotBar({ parts, request = "", qty = 1, presets }: { parts: ComponentResult[]; request?: string; qty?: number; presets: string[] }) {
+  const { open } = useModals();
+  const { toast } = useToast();
   const [draft, setDraft] = React.useState("");
-  const [chat, setChat] = React.useState<ChatMsg[]>([]);
-  const [typing, setTyping] = React.useState(false);
-  const threadRef = React.useRef<HTMLDivElement>(null);
-
-  // Auto-scroll chat to bottom
-  React.useEffect(() => {
-    const el = threadRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [chat, typing]);
-
-  const ask = React.useCallback(
-    (qText: string) => {
-      const trimmed = qText.trim();
-      if (!trimmed) return;
-      const answer = answerFor(trimmed, surface, data);
-      setChat((prev) => [...prev, { role: "user", text: trimmed }]);
-      setTyping(true);
-      setDraft("");
-      // Simulate thinking delay (matches prototype's 700 ms)
-      setTimeout(() => {
-        setChat((prev) => [...prev, { role: "ai", text: answer }]);
-        setTyping(false);
-      }, 700);
-    },
-    [surface, data],
-  );
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      ask(draft);
-    }
-  }
-
-  const presets = PRESETS[surface];
-  const placeholder = PLACEHOLDER[surface];
+  const [answer, setAnswer] = React.useState<{ q: string; a: string } | null>(null);
+  const ask = (q: string) => q.trim() && setAnswer({ q: q.trim(), a: analyse(q, parts, qty) });
 
   return (
-    <Panel className="border-l-2 border-l-acc p-0">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 pt-3 pb-1">
-        <Lbl accent>Copilot</Lbl>
+    <Panel className="p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <Lbl>Ask about these parts</Lbl>
+        <div className="flex flex-wrap gap-1.5">
+          <button className="btn sm" onClick={async () => { await navigator.clipboard.writeText(prompt(parts, request, qty)); toast("Copied. Paste it into Claude or ChatGPT", "ok"); }}>Copy for Claude or ChatGPT</button>
+          <button className="btn sm" onClick={() => open("mcp")}>Connect over MCP</button>
+        </div>
       </div>
-
-      {/* Input row */}
-      <div className="flex items-stretch gap-2 px-3 pb-2">
-        <input
-          className="inp flex-1 py-2 text-xs"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-        />
-        <button
-          className="btn pri flex-none px-4"
-          onClick={() => ask(draft)}
-        >
-          Ask
-        </button>
+      <form className="flex items-stretch gap-2" onSubmit={(e) => { e.preventDefault(); ask(draft); setDraft(""); }}>
+        <input className="inp flex-1 py-2 text-xs" aria-label="Ask about these parts" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Price, stock or a listed spec, e.g. lowest noise" />
+        <button className={cn("btn flex-none", !draft.trim() && "dis")} disabled={!draft.trim()}>Ask</button>
+      </form>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {presets.map((p) => <button key={p} className="sug px-2.5 py-1 text-[10.5px]" onClick={() => ask(p)}>{p}</button>)}
       </div>
-
-      {/* Preset chips */}
-      <div className="flex flex-wrap gap-1.5 px-3 pb-3">
-        {presets.map((q) => (
-          <button
-            key={q}
-            className="sug text-[10.5px] px-2.5 py-1"
-            onClick={() => ask(q)}
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
-      {/* Chat thread */}
-      {(chat.length > 0 || typing) && (
-        <div
-          ref={threadRef}
-          className="flex flex-col gap-2.5 overflow-y-auto border-t border-line px-3 py-3"
-          style={{ maxHeight: 300 }}
-        >
-          {chat.map((m, i) => (
-            <div
-              key={i}
-              className={cn(
-                "flex",
-                m.role === "user" ? "justify-end" : "justify-start",
-              )}
-            >
-              <div
-                className={cn(
-                  "max-w-[88%] text-xs leading-relaxed px-3.5 py-2.5",
-                  "rounded-sm",
-                  m.role === "user"
-                    ? "bg-acc text-onacc"
-                    : "bg-panel2 border border-line text-ink",
-                )}
-              >
-                {m.text}
-              </div>
-            </div>
-          ))}
-          {typing && (
-            <div className="flex justify-start">
-              <div className="mono bg-panel2 border border-line text-acc text-xs px-3 py-2 rounded-sm">
-                ...
-              </div>
-            </div>
-          )}
+      {answer && (
+        <div aria-live="polite" className="mt-3 border-t border-line pt-3 text-[13px] leading-relaxed">
+          <div className="mb-1 text-[11.5px] text-ink3">{answer.q}</div>{answer.a}
         </div>
       )}
     </Panel>

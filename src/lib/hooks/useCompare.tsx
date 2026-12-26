@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export interface CompareItem {
   provider: string;
@@ -8,7 +8,7 @@ export interface CompareItem {
   mpn: string;
 }
 
-const MAX_COMPARE = 3;
+export const MAX_COMPARE = 4;
 
 interface CompareContextValue {
   items: CompareItem[];
@@ -23,6 +23,20 @@ const CompareContext = createContext<CompareContextValue | null>(null);
 
 export function CompareProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CompareItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  // Survives a reload; read after mount so server and client markup agree.
+  useEffect(() => {
+    try {
+      setItems(JSON.parse(localStorage.getItem("meridian.compare") ?? "[]"));
+    } catch {
+      /* unreadable: start empty */
+    }
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (loaded) localStorage.setItem("meridian.compare", JSON.stringify(items));
+  }, [items, loaded]);
 
   const has = useCallback((partId: string) => items.some((i) => i.part_id === partId), [items]);
 

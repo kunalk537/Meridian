@@ -18,9 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Meridian — AI copilot for component sourcing",
+  title: "Meridian — component search for electrical engineers",
   description:
-    "AI copilot for sourcing and managing your electronic components. Live search across distributors, manufacturers, and CAD libraries.",
+    "Find electronic parts from a plain description, checked against your limits, with full specs, stock, prices and BOM costing.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

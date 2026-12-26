@@ -5,6 +5,8 @@
  * consume these so screens never talk to Supabase directly.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type ProviderInfo } from "@/lib/api-client";
+import type { CatalogStatus } from "@/lib/catalog/sync";
 import { listSavedParts, removeSavedPart, savePart } from "@/lib/data/saved";
 import { listSearchHistory, recordSearch } from "@/lib/data/history";
 import {
@@ -13,7 +15,8 @@ import {
   listProjects,
   updateProject,
 } from "@/lib/data/projects";
-import { addBomLine, listBomLines, removeBomLine, updateBomLine } from "@/lib/data/bom";
+import { addBomLines, listBomLines, removeBomLine, updateBomLine } from "@/lib/data/bom";
+import type { NewBomLine } from "@/lib/data/bom";
 import { listProviderPrefs, setProviderPref } from "@/lib/data/providerPrefs";
 
 export function useSavedParts() {
@@ -44,7 +47,7 @@ export function useSearchHistory(limit = 20) {
 
 export function useProjects() {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["projects"], queryFn: () => listProjects() });
+  const query = useQuery({ queryKey: ["projects"], queryFn: () => listProjects(), refetchOnWindowFocus: true });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["projects"] });
   const create = useMutation({ mutationFn: createProject, onSuccess: invalidate });
   const update = useMutation({
@@ -62,10 +65,11 @@ export function useBom(projectId: string) {
     queryKey: ["bom", projectId],
     queryFn: () => listBomLines(projectId),
     enabled: Boolean(projectId),
+    refetchOnWindowFocus: true, // an MCP client may have edited it
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["bom", projectId] });
   const add = useMutation({
-    mutationFn: (input: Parameters<typeof addBomLine>[1]) => addBomLine(projectId, input),
+    mutationFn: (input: NewBomLine[]) => addBomLines(projectId, input),
     onSuccess: invalidate,
   });
   const update = useMutation({
@@ -75,6 +79,16 @@ export function useBom(projectId: string) {
   });
   const remove = useMutation({ mutationFn: removeBomLine, onSuccess: invalidate });
   return { ...query, add, update, remove };
+}
+
+/** Sources the user has switched off, in the form the search API takes. */
+export function useEnabledProviders(): { ready: boolean; providers: ProviderInfo[]; enabled: string[]; catalog?: CatalogStatus } {
+  const list = useQuery({ queryKey: ["providers"], queryFn: () => api.providers(), staleTime: 60_000, refetchInterval: (query) => (query.state.data?.catalog.state === "building" && !query.state.data.catalog.error ? 3000 : false) });
+  const prefs = useQuery({ queryKey: ["provider-prefs"], queryFn: () => listProviderPrefs() });
+  const providers = list.data?.providers ?? [];
+  const off = new Set((prefs.data ?? []).filter((p) => !p.enabled).map((p) => p.provider));
+  const enabled = providers.filter((p) => p.configured && p.capabilities.includes("search") && !off.has(p.name)).map((p) => p.name);
+  return { ready: !list.isLoading && !prefs.isLoading, providers, enabled, catalog: list.data?.catalog };
 }
 
 export function useProviderPrefs() {

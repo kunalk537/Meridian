@@ -14,7 +14,6 @@
  */
 import { oemsecretsApiKey, oemsecretsCountryCode, oemsecretsCurrency } from "../config";
 import type {
-  CadAsset,
   ComponentDetails,
   ComponentResult,
   Offer,
@@ -222,7 +221,6 @@ export class OemsecretsProvider extends Provider {
       ...this._toResult(group),
       specifications: {},
       lifecycle_status: group.lifecycleStatus,
-      cad_assets: [],
     };
   }
 
@@ -239,7 +237,4 @@ export class OemsecretsProvider extends Provider {
     return (await this.fetchDetails(partId)).datasheet_url ?? null;
   }
 
-  async fetchModels(_partId: string): Promise<CadAsset[]> {
-    throw new ProviderError("oemsecrets: CAD models not offered; use snapmagic or ultralibrarian");
-  }
 }

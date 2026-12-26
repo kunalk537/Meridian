@@ -1,9 +1,11 @@
 "use server";
 
 import { createClient, getUser } from "@/lib/supabase/server";
+import { isLocalMode, LOCAL_USER, newId, now, readLocal, writeLocal } from "@/lib/local/store";
 import type { SearchHistoryRow } from "./types";
 
 export async function listSearchHistory(limit = 20): Promise<SearchHistoryRow[]> {
+  if (isLocalMode()) return (await readLocal()).search_history.slice(0, limit);
   const user = await getUser();
   if (!user) return [];
   const supabase = await createClient();
@@ -20,6 +22,12 @@ export async function recordSearch(input: {
   providers: string[];
   result_count: number;
 }): Promise<void> {
+  if (isLocalMode()) {
+    return writeLocal((d) => {
+      const rest = d.search_history.filter((h) => h.query !== input.query);
+      d.search_history = [{ id: newId(), user_id: LOCAL_USER, created_at: now(), ...input }, ...rest].slice(0, 100);
+    });
+  }
   const user = await getUser();
   if (!user) return;
   const supabase = await createClient();
@@ -27,6 +35,7 @@ export async function recordSearch(input: {
 }
 
 export async function clearSearchHistory(): Promise<void> {
+  if (isLocalMode()) return writeLocal((d) => void (d.search_history = []));
   const user = await getUser();
   if (!user) return;
   const supabase = await createClient();

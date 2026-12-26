@@ -221,7 +221,7 @@ export class OctopartProvider extends Provider {
       const val = (s.displayValue as string) || "";
       if (key) specs[key] = val;
     }
-    return { ...base, specifications: specs, cad_assets: [] };
+    return { ...base, specifications: specs };
   }
 
   async fetchPricing(partId: string): Promise<Offer> {

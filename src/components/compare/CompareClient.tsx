@@ -1,328 +1,128 @@
 "use client";
 
-/**
- * Full compare page — shows up to 3 parts side-by-side with parameter rows
- * (spec keys unioned across parts), highlighting the best price / stock per row.
- * Fetches details for each useCompare().items via api.part().
- */
 import { useState } from "react";
-import { useQueries } from "@tanstack/react-query";
-import { useCompare } from "@/lib/hooks/useCompare";
+import Link from "next/link";
+import { useQueries, useMutation } from "@tanstack/react-query";
+import { CopilotBar } from "@/components/copilot/CopilotBar";
+import { Spinner } from "@/components/meridian";
+import { AddToBom } from "@/components/projects/AddToBom";
 import { api } from "@/lib/api-client";
-import { formatUsd, formatStock } from "@/lib/utils";
+import { SPEC_LABEL, type SpecKey } from "@/lib/domain/categories";
 import type { ComponentDetails } from "@/lib/domain/models";
+import { specTable } from "@/lib/domain/specs";
+import { priceAt, totalStock } from "@/lib/domain/rank";
+import { useEnabledProviders } from "@/lib/hooks/data";
+import { MAX_COMPARE, useCompare } from "@/lib/hooks/useCompare";
+import { useToast } from "@/lib/hooks/useToast";
+import { cn, formatUsd } from "@/lib/utils";
 
-/* Demo catalog subset for the "+ Add part" affordance */
-const DEMO_PARTS: { mpn: string; desc: string }[] = [
-  { mpn: "LM2596S-5.0", desc: "Buck regulator 5V 3A" },
-  { mpn: "TPS54331DR", desc: "Buck converter 3A Eco-mode" },
-  { mpn: "ESP32-S3-WROOM-1-N8", desc: "Wi-Fi+BLE module 8MB" },
-  { mpn: "STM32F405RGT6", desc: "ARM MCU 168MHz 1MB" },
-  { mpn: "AMS1117-3.3", desc: "LDO regulator 3.3V 1A" },
-  { mpn: "NE5532P", desc: "Dual low-noise op-amp" },
-  { mpn: "USB4110-GF-A", desc: "USB-C receptacle 2.0" },
-  { mpn: "ESP32-C6-WROOM-1-N8", desc: "Wi-Fi 6 module 8MB" },
-];
+/** Which direction is better, for specs where one direction plainly is. */
+const BETTER: Partial<Record<SpecKey, "low" | "high">> = {
+  rdson: "low", qg: "low", iq: "low", noise: "low", vos: "low", dcr: "low", vf: "low", tolerance: "low",
+  iout: "high", id: "high", irating: "high", gbw: "high", flash: "high", ram: "high", clock: "high", gpio: "high", power: "high",
+};
 
-/** Lowest unit price across all offers, or null. */
-function bestPrice(d: ComponentDetails): number | null {
-  let best: number | null = null;
-  for (const o of d.offers) {
-    for (const pb of o.price_breaks) {
-      if (best === null || pb.unit_price < best) best = pb.unit_price;
-    }
-  }
-  return best;
+function bestIndexes(values: (number | null)[], dir: "low" | "high"): number[] {
+  const known = values.filter((v): v is number => v !== null);
+  if (known.length < 2) return [];
+  const best = dir === "low" ? Math.min(...known) : Math.max(...known);
+  const at = values.flatMap((v, i) => (v === best ? [i] : []));
+  return at.length === values.length ? [] : at; // a tie across the board isn't a win
 }
 
 export function CompareClient() {
-  const { items, remove, clear, toggle } = useCompare();
-  const [addOpen, setAddOpen] = useState(false);
+  const { items, remove, clear, toggle, full } = useCompare();
+  const { enabled } = useEnabledProviders();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState("");
+  const [qty, setQty] = useState(100);
 
-  /* Fetch details for every compared part */
   const queries = useQueries({
-    queries: items.map((it) => ({
-      queryKey: ["part", it.provider, it.part_id],
-      queryFn: () => api.part(it.provider, it.part_id),
-      staleTime: 30_000,
-    })),
+    queries: items.map((it) => ({ queryKey: ["part", it.provider, it.part_id], queryFn: () => api.part(it.provider, it.part_id), staleTime: 5 * 60_000, retry: false })),
+  });
+  const cols = items.map((item, i) => ({ item, part: queries[i].data, error: queries[i].error }));
+  const parts = cols.flatMap((c) => (c.part ? [c.part] : []));
+
+  const add = useMutation({
+    mutationFn: (q: string) => api.search({ keyword: q, providers: enabled, max_results: 1 }),
+    onSuccess: (r) => {
+      const hit = r.results[0];
+      if (!hit) return toast("No part found", "warn");
+      const { provider, part_id } = hit.offers[0];
+      if (items.some((i) => i.part_id === part_id)) return toast(`${hit.mpn} is already here`, "warn");
+      toggle({ provider, part_id, mpn: hit.mpn });
+      setDraft("");
+    },
+    onError: (e: Error) => toast(e.message, "bad"),
   });
 
-  const loading = queries.some((q) => q.isLoading);
-  const parts: ComponentDetails[] = queries
-    .filter((q) => q.data)
-    .map((q) => q.data!);
-
-  const hasEnough = parts.length >= 2;
-
-  /* Union of all spec keys */
-  const specKeys: string[] = [];
-  parts.forEach((p) => {
-    Object.keys(p.specifications).forEach((k) => {
-      if (!specKeys.includes(k)) specKeys.push(k);
-    });
+  const row = (label: string, text: (p: ComponentDetails) => string, value?: (p: ComponentDetails) => number | null, dir: "low" | "high" = "low") => ({
+    label,
+    cells: cols.map((c) => (c.part ? text(c.part) : "")),
+    best: value ? bestIndexes(cols.map((c) => (c.part ? value(c.part) : null)), dir) : [],
   });
-
-  /* Dynamic grid columns */
-  const gridCols = `minmax(140px,1fr) repeat(${Math.max(items.length, 1)},minmax(150px,1.1fr))`;
-
-  /* Best price index (lowest) */
-  const prices = parts.map((p) => bestPrice(p));
-  const minPrice = prices.reduce<number | null>(
-    (m, p) => (p !== null && (m === null || p < m) ? p : m),
-    null,
-  );
-  const bestPriceIdx = prices.indexOf(minPrice);
-
-  /* Best stock index (highest) */
-  const stocks = parts.map((p) =>
-    p.offers.reduce((s, o) => s + (o.stock ?? 0), 0),
-  );
-  const maxStock = Math.max(...stocks, 0);
-  const bestStockIdx = stocks.indexOf(maxStock);
-
-  /* Candidate parts for the add dropdown (not already compared) */
-  const comparedMpnSet = new Set(items.map((i) => i.mpn));
-  const candidates = DEMO_PARTS.filter((dp) => !comparedMpnSet.has(dp.mpn));
-
-  /* --- Build table rows --- */
-  interface Cell {
-    v: string;
-    best: boolean;
-  }
-  interface Row {
-    label: string;
-    cells: Cell[];
-  }
-
-  const rows: Row[] = [];
-
-  if (hasEnough) {
-    /* Price row */
-    rows.push({
-      label: "Price (unit)",
-      cells: prices.map((p, i) => ({
-        v: p !== null ? formatUsd(p) : "—",
-        best: i === bestPriceIdx && minPrice !== null,
-      })),
-    });
-
-    /* Stock row */
-    rows.push({
-      label: "Stock",
-      cells: stocks.map((s, i) => ({
-        v: formatStock(s),
-        best: i === bestStockIdx && maxStock > 0,
-      })),
-    });
-
-    /* Available at (provider names) */
-    rows.push({
-      label: "Available at",
-      cells: parts.map((p) => ({
-        v: [...new Set(p.offers.map((o) => o.provider))].join(", ") || "—",
-        best: false,
-      })),
-    });
-
-    /* Spec rows (union of keys) */
-    for (const key of specKeys) {
-      const vals = parts.map((p) => p.specifications[key] ?? "—");
-      const allSame = vals.every((v) => v === vals[0]);
-      rows.push({
-        label: key,
-        cells: vals.map((v) => ({
-          v,
-          best: allSame && vals[0] !== "—",
-        })),
-      });
-    }
-  }
-
-  /* --- Copilot summary --- */
-  let summary = "";
-  if (hasEnough && parts.length >= 2 && minPrice !== null) {
-    const cheapestIdx = bestPriceIdx;
-    const cheapestMpn = parts[cheapestIdx].mpn;
-    const bestMpn = parts.reduce((best, p) =>
-      p.offers.reduce((s, o) => s + (o.stock ?? 0), 0) >
-      best.offers.reduce((s, o) => s + (o.stock ?? 0), 0)
-        ? p
-        : best,
-    ).mpn;
-    summary = `${cheapestMpn} is the lowest-cost option at ${formatUsd(minPrice)}. `;
-    if (bestMpn !== cheapestMpn) {
-      summary += `${bestMpn} has the highest stock (${formatStock(maxStock)} units). `;
-    }
-    summary += `Review the specifications above to determine the best fit for your design.`;
-  }
+  const normKeys = [...new Set(parts.flatMap((p) => Object.keys(p.norm ?? {})))] as SpecKey[];
+  // Listed rows that aren't already a headline spec above.
+  const specKeys = [...new Set(parts.flatMap((p) => specTable(p).filter((s) => !s.key || !p.norm?.[s.key]).map((s) => s.label)))];
+  const n = qty || 1;
+  const rows = [
+    row(`Unit price @ ${n}`, (p) => formatUsd(priceAt(p.offers, n)?.unit), (p) => priceAt(p.offers, n)?.unit ?? null, "low"),
+    row("Stock", (p) => totalStock(p.offers).toLocaleString("en-US"), (p) => totalStock(p.offers), "high"),
+    row("Package", (p) => p.package ?? "—"),
+    ...normKeys.map((k) => row(SPEC_LABEL[k], (p) => p.norm?.[k]?.text ?? "—", BETTER[k] ? (p) => (BETTER[k] === "low" ? p.norm?.[k]?.min : p.norm?.[k]?.max) ?? null : undefined, BETTER[k])),
+    ...specKeys.map((k) => row(k, (p) => p.specifications[k] ?? "—")),
+  ];
+  const grid = { gridTemplateColumns: `130px repeat(${items.length},minmax(170px,1fr))` };
 
   return (
-    <div className="mx-auto max-w-[1040px] px-8 pb-[130px] pt-5">
-      {/* Header row */}
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div>
-          <p className="sub mt-0">
-            Up to three parts side by side — the best price and stock in each
-            row are highlighted. Remove a part with ✕ or pull in another with
-            Add part.
-          </p>
-        </div>
-        <div className="flex flex-none gap-2">
-          {items.length < 3 && (
-            <div className="relative">
-              <button
-                className="btn sm pri"
-                onClick={() => setAddOpen(!addOpen)}
-              >
-                ＋ Add part ▾
-              </button>
-              {addOpen && candidates.length > 0 && (
-                <div className="panel fu absolute right-0 top-8 z-15 w-[260px] border-line2 p-1">
-                  {candidates.map((c) => (
-                    <button
-                      key={c.mpn}
-                      className="nv border-l-none text-[12px]"
-                      onClick={() => {
-                        toggle({ provider: "demo", part_id: c.mpn, mpn: c.mpn });
-                        setAddOpen(false);
-                      }}
-                    >
-                      <span className="mono text-[11.5px] font-semibold">
-                        {c.mpn}
-                      </span>
-                      <span className="flex-1" />
-                      <span className="mono text-[10px] text-ink3">
-                        {c.desc}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+    <div className="mx-auto max-w-[1180px] px-4 py-6 pb-32 md:px-8">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <h1 className="h1">Compare parts</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-[12px] text-ink2">Quantity
+            <input className="inp w-[90px] px-2 py-1.5 text-[12px]" inputMode="numeric" value={qty || ""} onChange={(e) => setQty(parseInt(e.target.value, 10) || 0)} />
+          </label>
+          {!full && (
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !add.isPending) add.mutate(draft.trim()); }}>
+              <input className="inp w-[210px] px-2.5 py-1.5 text-[12px]" aria-label="Part number to add" placeholder="Part number to add" value={draft} onChange={(e) => setDraft(e.target.value)} />
+              <button className="btn sm pri" disabled={add.isPending}>{add.isPending ? "Finding…" : "Add"}</button>
+            </form>
           )}
-          <button className="btn sm" onClick={clear}>
-            Clear all
-          </button>
+          {items.length > 0 && <button className="btn sm" onClick={clear}>Clear all</button>}
         </div>
       </div>
 
-      {/* Loading indicator */}
-      {loading && items.length > 0 && (
-        <div className="sub py-4">Loading part details…</div>
-      )}
-
-      {/* Compare table (≥2 parts) */}
-      {hasEnough && (
-        <div className="panel overflow-x-auto">
-          {/* Header row */}
-          <div
-            className="items-end border-b border-line2 px-4 py-4"
-            style={{ display: "grid", gridTemplateColumns: gridCols, gap: 12 }}
-          >
-            <div className="lbl">Parameter</div>
-            {parts.map((p, i) => (
-              <div key={items[i].part_id} className="relative min-w-0">
-                <button
-                  className="chipb absolute -top-1 right-0"
-                  onClick={() => remove(items[i].part_id)}
-                >
-                  ✕
-                </button>
-                <div className="mono text-[14px] font-bold">{p.mpn}</div>
-                {p.manufacturer && (
-                  <div className="lbl mt-0.5" style={{ fontSize: "8.5px" }}>
-                    {p.manufacturer}
+      {!items.length ? (
+        <div className="panel p-9 text-center text-[13px] text-ink2">Add up to {MAX_COMPARE} parts by part number, or press Compare on any search result.</div>
+      ) : (
+        <>
+          <div className="panel overflow-x-auto">
+            <div style={{ minWidth: 130 + items.length * 190 }}>
+              <div className="trow items-start" style={grid}>
+                <span />
+                {cols.map(({ item, part, error }) => (
+                  <div key={item.part_id} className="min-w-0">
+                    <Link className="mono break-words text-[13.5px] font-bold text-ink no-underline hover:text-acc" href={`/parts/${item.provider}/${encodeURIComponent(item.part_id)}`}>{item.mpn}</Link>
+                    <div className="mt-0.5 min-h-4 text-[11.5px] text-ink3">{part ? part.manufacturer : error ? <span className="text-bad">{error.message}</span> : <Spinner />}</div>
+                    <div className="mt-2 flex gap-1.5">
+                      {part && <AddToBom part={part} label="BOM" />}
+                      <button className="btn sm" onClick={() => remove(item.part_id)} aria-label={`Remove ${item.mpn}`}>Remove</button>
+                    </div>
                   </div>
-                )}
-                <div className="mono mt-2 text-[13px] font-semibold text-acc">
-                  {formatUsd(bestPrice(p))}
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
-
-          {/* Data rows */}
-          {rows.map((r, ri) => (
-            <div
-              key={r.label}
-              style={{
-                display: "grid",
-                gridTemplateColumns: gridCols,
-                gap: 12,
-                padding: "9px 16px",
-                borderBottom: "1px solid var(--line)",
-                background: ri % 2 ? "var(--panel2)" : undefined,
-              }}
-            >
-              <span className="text-[11.5px] text-ink2">{r.label}</span>
-              {r.cells.map((c, ci) => (
-                <span
-                  key={ci}
-                  className="mono"
-                  style={{
-                    fontSize: "11.5px",
-                    color: c.best ? "var(--acc)" : "var(--ink)",
-                    fontWeight: c.best ? 700 : undefined,
-                  }}
-                >
-                  {c.v}
-                  {c.best && " ▪ BEST"}
-                </span>
+              {parts.length > 0 && rows.map((r) => (
+                <div key={r.label} className="trow" style={{ ...grid, paddingTop: 8, paddingBottom: 8 }}>
+                  <span className="text-[12px] text-ink2">{r.label}</span>
+                  {r.cells.map((c, i) => (
+                    <span key={items[i].part_id} className={cn("mono text-[12px]", r.best.includes(i) && "font-bold text-ok")}>{c}{r.best.includes(i) && <span className="ml-1.5 text-[10px] font-normal">best</span>}</span>
+                  ))}
+                </div>
               ))}
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* Copilot analysis */}
-      {hasEnough && summary && (
-        <div className="panel mt-4 border-l-2 border-l-acc p-5">
-          <div className="mb-2.5 flex items-center gap-2.5">
-            <span className="lbl acc">Copilot analysis</span>
           </div>
-          <p className="max-w-[76ch] text-[13.5px] leading-[1.65] text-ink2">
-            {summary}
-          </p>
-        </div>
-      )}
-
-      {/* Empty state (< 2 parts) */}
-      {!hasEnough && items.length === 0 && (
-        <div className="panel px-10 py-9 text-center">
-          <div className="mono mb-1.5 text-[12px] text-ink3">
-            PICK AT LEAST TWO PARTS TO COMPARE
-          </div>
-          <p className="mb-4 text-[12px] text-ink2">
-            Add them from part detail pages using the Compare button, or pick
-            from the suggestions below.
-          </p>
-          <div className="mb-4 flex flex-wrap justify-center gap-2">
-            {DEMO_PARTS.slice(0, 4).map((dp) => (
-              <button
-                key={dp.mpn}
-                className="sug"
-                onClick={() =>
-                  toggle({ provider: "demo", part_id: dp.mpn, mpn: dp.mpn })
-                }
-              >
-                <span className="mono">＋ {dp.mpn}</span> · {dp.desc}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Partial state (1 part loaded) */}
-      {!hasEnough && items.length > 0 && (
-        <div className="panel px-10 py-9 text-center">
-          <div className="mono mb-1.5 text-[12px] text-ink3">
-            ADD ANOTHER PART TO COMPARE
-          </div>
-          <p className="text-[12px] text-ink2">
-            You need at least two parts to see a side-by-side comparison.
-          </p>
-        </div>
+          {parts.length > 1 && <div className="mt-4"><CopilotBar parts={parts} qty={n} presets={["Which should I pick?", "Which is cheapest?", "Which has the most stock?"]} /></div>}
+        </>
       )}
     </div>
   );

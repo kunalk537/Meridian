@@ -17,7 +17,7 @@ export function ThemeToggle() {
       aria-label="Toggle theme"
       suppressHydrationWarning
     >
-      {mounted ? (isDark ? "◐ Dark" : "◑ Light") : "◐ Dark"}
+      {mounted && !isDark ? "Dark" : "Light"}
     </button>
   );
 }
