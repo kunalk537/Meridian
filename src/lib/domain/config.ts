@@ -5,10 +5,12 @@
 
 /** Public base URL of this app, used to build export/asset links. */
 export function baseUrl(): string {
+  // VERCEL_URL names one deployment, which visitors can't open; production has its own.
+  const vercel = (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL) || process.env.VERCEL_URL;
   const raw =
     process.env.COMPONENTHUB_BASE_URL ??
     process.env.NEXT_PUBLIC_SITE_URL ??
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined) ??
+    (vercel ? `https://${vercel}` : undefined) ??
     "http://127.0.0.1:3000";
   return raw.replace(/\/+$/, "");
 }
