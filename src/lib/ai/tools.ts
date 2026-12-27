@@ -1,5 +1,6 @@
 /** Part lookups in the shape a model reads. Shared by the MCP server and the search page's own AI. */
 import { z } from "zod";
+import { catalogReady } from "@/lib/catalog/sync";
 import { findAlternates } from "@/lib/domain/alternates";
 import { SPEC_LABEL } from "@/lib/domain/categories";
 import { search } from "@/lib/domain/coordinator";
@@ -36,13 +37,16 @@ export function brief(p: ComponentResult, qty: number) {
 
 const searchSchema = z.object(searchInput), partSchema = z.object(partInput), alternatesSchema = z.object(alternatesInput);
 
+// An assistant takes the first answer as final, so give it the full library, not the stopgap used while it loads.
 export async function searchParts(a: z.infer<typeof searchSchema>) {
+  const full = await catalogReady();
   const r = await search({ keyword: a.request, manufacturer: a.manufacturer, in_stock_only: a.in_stock_only, max_results: a.max_results }, { providers: a.providers, qty: a.quantity, filters: a.filters, sort: a.sort_by ? { by: a.sort_by, dir: a.sort_direction } : null });
   return {
     understood_as: {
       category: r.query.category_label ?? undefined, part_number: r.query.mpn ?? undefined,
       constraints: r.query.constraints.map((c) => `${c.label} ${c.display}`), notes: r.query.notes, not_understood: r.query.leftover,
     },
+    warning: full ? undefined : "The full parts library isn't available right now, so this is a partial search. Tell the user, and suggest trying again shortly.",
     matching_parts: r.total ?? undefined, confirmed_on_every_limit: r.confirmed ?? undefined,
     filter_by: r.facets.map((f) => f.kind === "choice" ? `${f.key}: ${f.options.slice(0, 8).map((o) => `${o.value} (${o.count})`).join(", ")}` : `${f.key}: ${f.low} to ${f.high}`),
     stock_as_of: r.catalog.as_of ?? undefined, sources: r.sources,
@@ -50,9 +54,11 @@ export async function searchParts(a: z.infer<typeof searchSchema>) {
   };
 }
 export async function partDetails(a: z.infer<typeof partSchema>) {
+  await catalogReady();
   return excludeNone(await getProvider(a.provider).fetchDetails(a.part_id));
 }
 export async function substitutes(a: z.infer<typeof alternatesSchema>) {
+  await catalogReady();
   const part = await getProvider(a.provider).fetchDetails(a.part_id);
   return { original: part.mpn, alternates: (await findAlternates(part, a.quantity)).map((p) => brief(p, a.quantity)) };
 }

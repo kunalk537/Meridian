@@ -84,6 +84,15 @@ export function catalog(): Catalog | null {
   return state.db;
 }
 
+/** Waits for a library that is still loading, as on a server that has just started. */
+export async function catalogReady(ms = 30_000): Promise<boolean> {
+  if (catalog()) return true;
+  let timer: NodeJS.Timeout | undefined;
+  if (state.running) await Promise.race([state.running, new Promise((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+  return state.db !== null;
+}
+
 export function catalogStatus(): CatalogStatus {
   const db = catalog();
   return {
