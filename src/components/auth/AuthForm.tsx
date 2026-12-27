@@ -189,7 +189,7 @@ export function AuthForm({ initialMode = "in", next }: AuthFormProps) {
       <Logo />
 
       <p className="sub mt-3">
-        AI copilot for sourcing and managing your electronic components.
+        AI finds the right part for your design and tells you why.
       </p>
 
       {view === "credentials" ? (

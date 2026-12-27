@@ -45,6 +45,7 @@ async function main() {
       search_history: { user_id: a.id, query: "check", providers: ["lcsc"] },
       provider_prefs: { user_id: a.id, provider: "lcsc", enabled: true },
       mcp_api_keys: { user_id: a.id, api_key: `check_${randomBytes(18).toString("hex")}` },
+      ai_searches: { user_id: a.id, request: "check" },
       ...(project.data ? { bom_lines: { project_id: project.data.id, mpn: "X" } } : {}),
     };
     for (const [table, row] of Object.entries(rows)) {
@@ -55,6 +56,18 @@ async function main() {
       const mine = await a.db.from(table).select("*"), theirs = await b.db.from(table).select("*"), out = await guest.from(table).select("*");
       check(`${table}: visible only to its owner`, mine.data?.length === 1 && theirs.data?.length === 0 && !out.data?.length, mine.error?.message ?? theirs.error?.message ?? "wrong rows");
     }
+    const ask = await a.db.from("ai_searches").select("id").single();
+    if (ask.data) {
+      const search_id = ask.data.id, body = { text: "check" };
+      const mine = await a.db.from("ai_events").insert({ search_id, kind: "message", body });
+      check("reply in an AI search", !mine.error, mine.error?.message);
+      const other = await b.db.from("ai_events").insert({ search_id, kind: "message", body });
+      check("ai_events: only the owner can add", Boolean(other.error));
+      const theirs = await b.db.from("ai_events").select("id");
+      check("ai_events: visible only to its owner", !theirs.data?.length, "wrong rows");
+    }
+    const link = await admin.from("ai_connections").upsert({ user_id: a.id, client: "check" }), seen = await a.db.from("ai_connections").select("client"), fake = await b.db.from("ai_connections").insert({ user_id: b.id, client: "check" });
+    check("ai_connections: set by the server, read by the owner", !link.error && seen.data?.length === 1 && Boolean(fake.error), link.error?.message ?? seen.error?.message);
     for (const table of ["mcp_oauth_clients", "mcp_oauth_authz_requests", "mcp_oauth_codes", "mcp_oauth_grants"]) {
       const server = await admin.from(table).select("*").limit(1), user = await a.db.from(table).select("*").limit(1);
       check(`${table}: server only`, !server.error && !user.data?.length, server.error?.message ?? "readable by users");

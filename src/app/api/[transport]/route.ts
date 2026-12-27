@@ -2,13 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { allProviders, getProvider, ProviderError } from "@/lib/domain/providers/registry";
-import { search, history } from "@/lib/domain/coordinator";
-import { findAlternates } from "@/lib/domain/alternates";
+import { history } from "@/lib/domain/coordinator";
 import { matchBom, quoteLines } from "@/lib/domain/bom";
 import { fullBom, jlcBom, readBom, toBomLine } from "@/lib/domain/bom-csv";
-import { type ComponentResult, excludeNone } from "@/lib/domain/models";
-import { SPEC_LABEL } from "@/lib/domain/categories";
-import { priceAt, totalStock } from "@/lib/domain/rank";
+import { excludeNone } from "@/lib/domain/models";
 import type { NewBomLine } from "@/lib/data/bom";
 import type { BomLine } from "@/lib/data/types";
 import { addLines, createProject, getBom, listProjects, removeLine, updateLine } from "@/lib/local/workspace";
@@ -16,13 +13,16 @@ import { isLocalMode, LOCAL_USER, readLocal } from "@/lib/local/store";
 import { baseUrl } from "@/lib/domain/config";
 import { createAdminClient, isServiceRoleConfigured } from "@/lib/supabase/admin";
 import { hashToken } from "@/lib/domain/oauth";
+import { markConnected } from "@/lib/ai/connection";
+import { alternatesInput, partDetails, partInput, searchInput, searchParts, substitutes } from "@/lib/ai/tools";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
 const INSTRUCTIONS =
   "Meridian: live electronic component search plus the user's saved projects and BOMs. " +
-  "You do the engineering judgement; Meridian supplies live facts. Turn a vague need into a part type and " +
+  "You do the engineering judgement; Meridian supplies live facts. If something the user didn't say would change which part " +
+  "you'd choose, ask before recommending. Turn a vague need into a part type and " +
   "the limits the user stated ('hall effect sensor', '24V to 5V regulator, 3A'), then call search_components. " +
   "Parts come back ranked by fit with the checks behind it: 'pass', 'fail', or 'unknown' when the listing " +
   "doesn't state the spec. Specs marked inferred came from an unlabelled description; confirm those in the " +
@@ -36,19 +36,6 @@ function textContent(data: unknown) {
 
 function err(message: string) {
   return { error: message };
-}
-
-/** Compact row: enough to choose from without flooding the model's context. */
-function brief(p: ComponentResult, qty: number) {
-  const at = priceAt(p.offers, qty);
-  return excludeNone({
-    mpn: p.mpn, manufacturer: p.manufacturer, description: p.description, package: p.package, fit: p.match?.fit,
-    checks: p.match?.checks.map((c) => `${c.label} ${c.want}: ${c.status}${c.actual ? ` (${c.actual})` : ""}`), cautions: p.match?.notes,
-    specs: Object.fromEntries(p.specifications && Object.keys(p.specifications).length > 2 ? Object.entries(p.specifications)
-      : Object.entries(p.norm ?? {}).map(([k, v]) => [SPEC_LABEL[k] ?? k, v!.text + (v!.inferred ? " (inferred)" : "")])),
-    stock: totalStock(p.offers), unit_price_usd: at?.unit, price_is_approximate: at?.offer.approx, min_order: at && at.order_qty > qty ? at.order_qty : undefined,
-    jlcpcb_basic: p.basic || undefined, offers: p.offers.map((o) => ({ provider: o.provider, part_id: o.part_id })),
-  });
 }
 
 const handler = createMcpHandler(
@@ -84,31 +71,11 @@ const handler = createMcpHandler(
           "('Vds > 60V', 'Iq < 1uA'), or 'alternative to <part>'. Searches every part JLCPCB/LCSC stocks. Returns the " +
           "interpreted constraints, then parts ranked by fit with per-constraint checks, stock " +
           "and the unit price at the requested quantity.",
-        inputSchema: {
-          request: z.string().min(1).describe("The need in plain words, e.g. 'N-channel MOSFET 60V 30A low Rds(on)'"),
-          quantity: z.number().int().min(1).default(1).describe("Quantity to price and check stock for"),
-          providers: z.array(z.string()).nullish().describe("Limit to these sources; default is all configured"),
-          manufacturer: z.string().nullish(),
-          in_stock_only: z.boolean().default(false),
-          max_results: z.number().int().min(1).max(50).default(10),
-          filters: z.record(z.string(), z.array(z.string())).default({}).describe("Narrow by the keys returned in filter_by. Choices: {\"maker\": [\"Texas Instruments\"], \"attr:Type\": [\"N-Channel\"]}. Ranges take [low, high] with units, either may be empty: {\"spec:rdson\": [\"\", \"5m\"]}"),
-          sort_by: z.string().nullish().describe("price, stock, or a spec key such as rdson"),
-          sort_direction: z.enum(["asc", "desc"]).default("asc"),
-        },
+        inputSchema: searchInput,
       },
-      async ({ request, quantity, providers, manufacturer, in_stock_only, max_results, filters, sort_by, sort_direction }) => {
+      async (args) => {
         try {
-          const r = await search({ keyword: request, manufacturer, in_stock_only, max_results }, { providers, qty: quantity, filters, sort: sort_by ? { by: sort_by, dir: sort_direction } : null });
-          return textContent({
-            understood_as: {
-              category: r.query.category_label ?? undefined, part_number: r.query.mpn ?? undefined,
-              constraints: r.query.constraints.map((c) => `${c.label} ${c.display}`), notes: r.query.notes, not_understood: r.query.leftover,
-            },
-            matching_parts: r.total ?? undefined, confirmed_on_every_limit: r.confirmed ?? undefined,
-            filter_by: r.facets.map((f) => f.kind === "choice" ? `${f.key}: ${f.options.slice(0, 8).map((o) => `${o.value} (${o.count})`).join(", ")}` : `${f.key}: ${f.low} to ${f.high}`),
-            stock_as_of: r.catalog.as_of ?? undefined, sources: r.sources,
-            parts: r.results.map((p) => brief(p, r.qty)),
-          });
+          return textContent(await searchParts(args));
         } catch (e) {
           if (e instanceof ProviderError) return textContent(err(e.message));
           throw e;
@@ -121,12 +88,11 @@ const handler = createMcpHandler(
       {
         title: "Find Alternates",
         description: "Find in-stock substitutes: same package and value, ratings at least as good. Failed checks show how each differs.",
-        inputSchema: { provider: z.string(), part_id: z.string(), quantity: z.number().int().min(1).default(1) },
+        inputSchema: alternatesInput,
       },
-      async ({ provider, part_id, quantity }) => {
+      async (args) => {
         try {
-          const part = await getProvider(provider).fetchDetails(part_id);
-          return textContent({ original: part.mpn, alternates: (await findAlternates(part, quantity)).map((p) => brief(p, quantity)) });
+          return textContent(await substitutes(args));
         } catch (e) {
           if (e instanceof ProviderError) return textContent(err(e.message));
           throw e;
@@ -167,16 +133,11 @@ const handler = createMcpHandler(
           "Fetch everything known about one component from one provider: every listed specification, " +
           "package, lifecycle status, datasheet URL, pricing and stock. " +
           "Use the provider name and part_id from a search_components offer.",
-        inputSchema: {
-          provider: z.string(),
-          part_id: z.string(),
-        },
+        inputSchema: partInput,
       },
-      async ({ provider, part_id }) => {
+      async (args) => {
         try {
-          const p = getProvider(provider);
-          const details = await p.fetchDetails(part_id);
-          return textContent(excludeNone(details));
+          return textContent(await partDetails(args));
         } catch (e) {
           if (e instanceof ProviderError) return textContent(err(String(e)));
           throw e;
@@ -396,6 +357,7 @@ async function verifyToken(_req: Request, bearerToken?: string) {
   if (isLocalMode()) {
     const { mcp_key } = await readLocal();
     const same = mcp_key && mcp_key.length === bearerToken.length && timingSafeEqual(Buffer.from(mcp_key), Buffer.from(bearerToken));
+    if (same) await markConnected(LOCAL_USER, "Your assistant");
     return same ? { token: bearerToken, clientId: LOCAL_USER, scopes: [] } : undefined;
   }
   if (!isServiceRoleConfigured()) {
@@ -411,11 +373,13 @@ async function verifyToken(_req: Request, bearerToken?: string) {
     // keep working until it naturally expires, independent of that.
     const { data } = await admin
       .from("mcp_oauth_grants")
-      .select("user_id, access_token_expires_at")
+      .select("user_id, access_token_expires_at, mcp_oauth_clients (client_name)")
       .eq("access_token_hash", hashToken(bearerToken))
       .maybeSingle();
     if (!data) return undefined;
     if (new Date(data.access_token_expires_at).getTime() < Date.now()) return undefined;
+    const client = data.mcp_oauth_clients as unknown as { client_name: string | null } | null;
+    await markConnected(data.user_id, client?.client_name || "Your assistant");
     return { token: bearerToken, clientId: data.user_id, scopes: [] };
   }
 
@@ -425,6 +389,7 @@ async function verifyToken(_req: Request, bearerToken?: string) {
     .eq("api_key", bearerToken)
     .maybeSingle();
   if (!data) return undefined;
+  await markConnected(data.user_id, "Your assistant");
   return { token: bearerToken, clientId: data.user_id, scopes: [] };
 }
 

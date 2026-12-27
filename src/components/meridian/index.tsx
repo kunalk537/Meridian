@@ -109,6 +109,7 @@ export function Seg<T extends string>({
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
           className={cn("segbtn", value === o.value && "on")}
           onClick={() => onChange(o.value)}
         >

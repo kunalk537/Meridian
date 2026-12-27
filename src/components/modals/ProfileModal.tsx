@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { Button, Modal } from "@/components/meridian";
 import { useModals } from "@/lib/hooks/useModals";
 import { useToast } from "@/lib/hooks/useToast";
+import { saveAiKey } from "@/lib/ai/key";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
@@ -51,6 +52,7 @@ export function ProfileModal() {
   }
 
   async function signOut() {
+    saveAiKey(null);
     if (configured) await createClient().auth.signOut();
     close();
     router.push("/sign-in");

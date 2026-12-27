@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CopilotBar } from "@/components/copilot/CopilotBar";
+import { AskAi } from "@/components/ai/AskAi";
 import { Lbl, Spinner } from "@/components/meridian";
 import { FilterRail } from "@/components/results/RightRail";
 import { ResultsTable, type SortKey } from "@/components/results/ResultsTable";
@@ -192,6 +192,7 @@ export function ResultsContent() {
                 </button>
               ))}
             </div>
+            {results.length > 0 && <AskAi key={q} parts={results} request={q} qty={qty} presets={["Which should I pick?", "What am I missing in these limits?"]} />}
             {good.length > 0 ? <ResultsTable results={good} {...table} /> : (
               <div className="panel p-5 text-[13px] text-ink2">{misses.length ? "Nothing meets every limit. These come closest; relax a limit above to widen the search." : "Your filters hide every part."}</div>
             )}
@@ -200,7 +201,6 @@ export function ResultsContent() {
               <button className="btn self-center" disabled={search.isFetching} onClick={() => setLimit(Math.min(MAX, limit + PAGE))}>{search.isFetching ? "Loading…" : `Show more (${number(good.length)} of ${number(total)})`}</button>
             )}
             {total !== null && good.length >= MAX && <p className="m-0 text-center text-[12px] text-ink3">Showing the first {MAX}. Filter or sort to see the others.</p>}
-            {results.length > 0 && <CopilotBar key={q} parts={results} request={q} qty={qty} presets={["Which should I pick?", "Which is cheapest?", "Which has the most stock?"]} />}
             <p className="m-0 text-[11.5px] text-ink3">
               {data.catalog.as_of && total !== null && `Prices and stock as of ${new Date(data.catalog.as_of).toLocaleDateString("en-US", { month: "short", day: "numeric" })}; open a part for the live figures. `}
               {results.some((r) => Object.values(r.norm ?? {}).some((s) => s?.inferred)) && "Dotted values were read from an unlabelled description. Confirm them in the datasheet."}

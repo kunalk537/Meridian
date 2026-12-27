@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BomLine, Project, ProviderPref, SavedPart, SearchHistoryRow } from "@/lib/data/types";
+import type { AiEvent, AiSearch } from "@/lib/ai/thread";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export interface LocalData {
@@ -16,12 +17,15 @@ export interface LocalData {
   search_history: SearchHistoryRow[];
   provider_prefs: ProviderPref[];
   mcp_key: string | null;
+  ai_searches: AiSearch[];
+  ai_events: AiEvent[];
+  ai_connection: { client: string; last_seen_at: string } | null;
 }
 
 export const LOCAL_USER = "local";
 const DIR = process.env.MERIDIAN_DATA_DIR || join(process.cwd(), ".meridian");
 const FILE = join(DIR, "data.json");
-const empty = (): LocalData => ({ projects: [], bom_lines: [], saved_parts: [], search_history: [], provider_prefs: [], mcp_key: null });
+const empty = (): LocalData => ({ projects: [], bom_lines: [], saved_parts: [], search_history: [], provider_prefs: [], mcp_key: null, ai_searches: [], ai_events: [], ai_connection: null });
 
 export function isLocalMode(): boolean {
   return !isSupabaseConfigured() && !process.env.VERCEL;

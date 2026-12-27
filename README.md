@@ -1,8 +1,8 @@
 # Meridian
 
-Component search for electrical engineers. Describe the part you need, filter half a
-million in-stock parts on any spec, and cost a whole BOM. Your own Claude or ChatGPT can
-drive all of it over MCP.
+AI part search for electrical engineers. Say what you're building. Claude or ChatGPT asks
+what's missing, searches half a million in-stock parts, and recommends one to four with its
+reasons. Then cost the whole BOM. Bring your own AI: an API key, or your assistant over MCP.
 
 ## Run it
 
@@ -25,7 +25,11 @@ server listens on 127.0.0.1 only, because a local install has no sign-in.
 
 ## What it does
 
-- **Search.** Plain descriptions ("charge a single cell LiPo from USB"), limits by name
+- **Ask.** The AI reads the request, asks follow-up questions when an answer would change the
+  choice, shows its searches as they happen, and gives its picks with trade-offs and what to
+  confirm in the datasheet. Price, stock and specs come from Meridian, not the model. Reply to
+  refine it.
+- **Browse.** Plain descriptions ("charge a single cell LiPo from USB"), limits by name
   ("Vds > 60V, Rds(on) under 5mΩ"), part numbers in full, in part or misspelt, and
   "alternative to AO3400A". What it understood is shown as limits you can relax, and every
   result shows which it meets, misses or doesn't state.
@@ -38,10 +42,14 @@ server listens on 127.0.0.1 only, because a local install has no sign-in.
   exactly; bare resistors, capacitors and inductors are matched by value and size for you
   to confirm. Export a JLCPCB BOM, or a full priced CSV.
 
-## Connect Claude or ChatGPT (MCP)
+## Bring your own AI
 
-The model runs on your existing plan. Meridian never calls a paid AI API. Open
-**Connect AI** in the app for a setup snippet with your key. For Claude Code:
+**API key.** Paste an Anthropic or OpenAI key under **Add AI**. It is kept in your browser and
+sent only to that company. The AI runs in the page and calls Meridian for part data, so the
+key never reaches Meridian's server. Signing out removes it.
+
+**MCP.** Or use Meridian from your own assistant, on the plan you already have. Open
+**Add AI** in the app for a setup snippet with your key. For Claude Code:
 
 ```sh
 claude mcp add --transport http meridian http://127.0.0.1:3000/api/mcp --header "Authorization: Bearer <key>"

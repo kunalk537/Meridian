@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQueries, useMutation } from "@tanstack/react-query";
-import { CopilotBar } from "@/components/copilot/CopilotBar";
+import { AskAi } from "@/components/ai/AskAi";
 import { Spinner } from "@/components/meridian";
 import { AddToBom } from "@/components/projects/AddToBom";
 import { api } from "@/lib/api-client";
@@ -121,7 +121,7 @@ export function CompareClient() {
               ))}
             </div>
           </div>
-          {parts.length > 1 && <div className="mt-4"><CopilotBar parts={parts} qty={n} presets={["Which should I pick?", "Which is cheapest?", "Which has the most stock?"]} /></div>}
+          {parts.length > 1 && <div className="mt-4"><AskAi parts={parts} qty={n} presets={["Which should I pick?", "What do I give up with each?"]} /></div>}
         </>
       )}
     </div>

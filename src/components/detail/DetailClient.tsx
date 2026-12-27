@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { CopilotBar } from "@/components/copilot/CopilotBar";
+import { AskAi } from "@/components/ai/AskAi";
 import { Lbl, Panel, Spinner } from "@/components/meridian";
 import { AddToBom } from "@/components/projects/AddToBom";
 import { api } from "@/lib/api-client";
@@ -119,7 +119,7 @@ export function DetailClient({ part }: { part: ComponentDetails }) {
               ))}
             </div>
           </Panel>
-          <CopilotBar parts={[part]} request={part.mpn} qty={qty || 1} presets={["Summarise this part", "What should I check in the datasheet?"]} />
+          <AskAi parts={[part]} request={part.mpn} qty={qty || 1} presets={["Does this suit my design?", "Find something better"]} />
         </div>
       </div>
     </div>

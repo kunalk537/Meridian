@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { Lbl, Panel } from "@/components/meridian";
-import { useProjects, useSavedParts, useSearchHistory } from "@/lib/hooks/data";
+import { useProjects, useSavedParts } from "@/lib/hooks/data";
+import { useAiSearches } from "@/lib/hooks/useAi";
 import { useModals } from "@/lib/hooks/useModals";
 
 function timeAgo(date: string): string {
@@ -26,14 +27,14 @@ function List({ title, action, empty, rows }: { title: string; action?: React.Re
 
 export function HomePanels() {
   const { open } = useModals();
-  const { data: history = [] } = useSearchHistory();
+  const { data: searches = [] } = useAiSearches();
   const { data: saved = [] } = useSavedParts();
   const { data: projects = [] } = useProjects();
   return (
     <div className="grid items-start gap-3.5 md:grid-cols-3">
       <List title="Projects" action={<button className="chipb" onClick={() => open("new-project")}>New</button>} empty="Create a project to import a BOM and price a build."
         rows={projects.map((p) => ({ id: p.id, href: `/projects/${p.id}`, text: p.name, side: `${p.build_qty} board${p.build_qty === 1 ? "" : "s"}` }))} />
-      <List title="Recent searches" empty="Your searches will show here." rows={history.map((h) => ({ id: h.id, href: `/results?q=${encodeURIComponent(h.query)}`, text: h.query, side: timeAgo(h.created_at) }))} />
+      <List title="Recent searches" empty="Your searches will show here." rows={searches.map((s) => ({ id: s.id, href: `/ask/${s.id}`, text: s.request, side: timeAgo(s.created_at) }))} />
       <List title="Saved parts" empty="Press Save on a part to keep it here." rows={saved.map((s) => ({ id: s.id, href: `/parts/${s.provider}/${encodeURIComponent(s.part_id)}`, text: s.mpn, side: s.manufacturer ?? "" }))} />
     </div>
   );
